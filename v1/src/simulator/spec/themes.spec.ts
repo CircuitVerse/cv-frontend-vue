@@ -93,8 +93,7 @@ describe("Theme subsystem and dialog", () => {
     await nextTick();
     return wrapper;
   };
-
-  it("defaultCustomTheme contains --table-head-dark and --br-circuit from Default Theme", () => {
+it("defaultCustomTheme contains --table-head-dark and --br-circuit from Default Theme", () => {
     expect(defaultCustomTheme["--table-head-dark"]).toBe("#3d3d3d");
     expect(defaultCustomTheme["--br-circuit"]).toBe("#454545");
   });
@@ -165,8 +164,7 @@ describe("Theme subsystem and dialog", () => {
       applyBtn.click();
       await nextTick();
     }
-
-    expect(localStorage.getItem("theme")).toBe("Night Sky");
+ expect(localStorage.getItem("theme")).toBe("Night Sky");
     const savedCustom = localStorage.getItem("Custom Theme");
     expect(savedCustom).not.toBeNull();
     if (savedCustom) {
@@ -320,5 +318,32 @@ describe("Theme subsystem and dialog", () => {
     expect(document.documentElement.style.getPropertyValue("--primary")).toBe(
       defaultCustomTheme["--primary"],
     );
+  });
+});
+
+
+describe("Custom Theme storage fallback", () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.resetModules();
+  });
+
+  it("falls back to the default custom theme when stored data is malformed", async () => {
+    localStorage.setItem("Custom Theme", "{invalid json");
+    const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    try {
+      const { default: themes } = await import("../src/themer/themes");
+      expect(themes["Custom Theme"]["--primary"]).toBe("#454545");
+      expect(localStorage.getItem("Custom Theme")).toBeNull();
+      expect(warning).toHaveBeenCalled();
+    } finally {
+      warning.mockRestore();
+    }
+  });
+
+  it("falls back to the default custom theme when no stored data exists", async () => {
+    const { default: themes } = await import("../src/themer/themes");
+    expect(themes["Custom Theme"]["--primary"]).toBe("#454545");
   });
 });
