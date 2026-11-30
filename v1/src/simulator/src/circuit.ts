@@ -443,11 +443,11 @@ export default class Scope {
    * Checks if this circuit contains directly or indirectly scope with id
    * Recursive nature
    */
-  checkDependency(id: number) {
-    if (id === this.id) return true;
+  checkDependency(id: number | string) {
+    if (`${this.id}` === `${id}`) return true;
     if (this.SubCircuit) {
       for (let i = 0; i < this.SubCircuit.length; i++) {
-        if (this.SubCircuit[i].id === id) return true;
+        if (`${this.SubCircuit[i].id}` === `${id}`) return true;
       }
     }
     if (this.SubCircuit) {
@@ -496,9 +496,9 @@ export default class Scope {
   /**
    * Function which centers the circuit to the correct zoom level
    */
-  centerFocus(zoomIn = true) {
+  centerFocus(zoomIn = true, maxScale = Infinity, useExistingBounds = false) {
     if (layoutModeGet()) return;
-    findDimensions(this);
+    if (!useExistingBounds) findDimensions(this);
 
     var ytoolbarOffset = embed ? 0 : 60 * DPR; // Some part ofcanvas is hidden behind the toolbar
 
@@ -514,6 +514,8 @@ export default class Scope {
 
     if (!zoomIn) {
       this.scale = Math.min(this.scale, DPR);
+    } else {
+      this.scale = Math.min(this.scale, maxScale);
     }
     this.scale = Math.max(this.scale, DPR / 10);
 
