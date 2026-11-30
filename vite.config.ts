@@ -8,6 +8,34 @@ import vuetify from "vite-plugin-vuetify";
 
 import cssInjectedByJsPlugin from "vite-plugin-css-injected-by-js";
 
+// Drop legacy icon-font formats (eot/woff/ttf) so Vite only emits woff2.
+// All supported browsers read woff2; the icon class rules are untouched.
+function woff2OnlyFontsPlugin() {
+  return {
+    name: "woff2-only-fonts",
+    enforce: "pre" as const,
+    transform(code: string, id: string) {
+      if (id.endsWith("@mdi/font/css/materialdesignicons.css")) {
+        return {
+          code: code
+            .replace(/\s*src:\s*url\([^)]*\.eot\?v=[^)]*\)\s*;/g, "")
+            .replace(/\s*url\([^)]*\.eot\?#iefix[^)]*\)\s*format\("embedded-opentype"\),/g, "")
+            .replace(/,\s*url\([^)]*\.woff\?v=[^)]*\)\s*format\("woff"\)/g, "")
+            .replace(/,\s*url\([^)]*\.ttf\?v=[^)]*\)\s*format\("truetype"\)/g, ""),
+          map: null,
+        };
+      }
+      if (id.includes("@fortawesome/fontawesome-free/css/")) {
+        return {
+          code: code.replace(/,\s*url\([^)]*\.ttf[^)]*\)\s*format\("truetype"\)/g, ""),
+          map: null,
+        };
+      }
+      return null;
+    },
+  };
+}
+
 function stripShebangPlugin() {
   return {
     name: "strip-shebang",
@@ -42,6 +70,7 @@ export default defineConfig(() => {
 
   return {
     plugins: [
+      woff2OnlyFontsPlugin(),
       stripShebangPlugin(),
       wasmMimePlugin(),
       vue(),
@@ -51,6 +80,9 @@ export default defineConfig(() => {
         strictMessage: false,
       }),
     ],
+    // Isolate Vite's dependency cache per version so v0 and v1 dev servers can run concurrently
+    // without cache collisions or re-optimization on version switch.
+    cacheDir: fileURLToPath(new URL(`./node_modules/.vite-${version}`, import.meta.url)),
     optimizeDeps: {
       // Vue is excluded from pre-bundling: bundling its esm-bundler runtime
       // alongside vuetify + vue-i18n triggers a runtime
@@ -64,6 +96,9 @@ export default defineConfig(() => {
       },
     },
     root: fileURLToPath(new URL(`./${version}`, import.meta.url)),
+    // Set publicDir to the root 'public' folder instead of the version-specific 'root' folder.
+    // This allows sharing common static assets across all simulator versions.
+    publicDir: fileURLToPath(new URL("./public", import.meta.url)),
     base: process.env.VITE_BASE || (isDesktop ? "/" : `/simulatorvue/${version}/`),
     build: {
       outDir: fileURLToPath(new URL(`./dist/simulatorvue/${version}/`, import.meta.url)),
