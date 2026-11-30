@@ -60,22 +60,35 @@ export const defaultCustomTheme: Record<string, string> = {
  */
 export function getCustomTheme(): Record<string, string> {
   try {
-    const customTheme = localStorage.getItem("Custom Theme");
-    if (!customTheme) {
+    const storedTheme = localStorage.getItem("Custom Theme");
+
+    if (storedTheme === null) {
       return { ...defaultCustomTheme };
     }
-    const parsed = JSON.parse(customTheme);
+
+    const parsedTheme: unknown = JSON.parse(storedTheme);
+
     if (
-      parsed &&
-      typeof parsed === "object" &&
-      !Array.isArray(parsed) &&
-      Object.keys(parsed).length > 0
+      parsedTheme !== null &&
+      typeof parsedTheme === "object" &&
+      !Array.isArray(parsedTheme) &&
+      Object.keys(parsedTheme).length > 0 &&
+      Object.values(parsedTheme).every((value) => typeof value === "string")
     ) {
-      return parsed;
+      return parsedTheme as Record<string, string>;
     }
-  } catch {
-    // Storage unavailable or malformed JSON: use the default custom theme
+
+    localStorage.removeItem("Custom Theme");
+  } catch (error) {
+    try {
+      localStorage.removeItem("Custom Theme");
+    } catch {
+      // Storage unavailable
+    }
+
+    console.warn("Ignoring malformed Custom Theme from localStorage.", error);
   }
+
   return { ...defaultCustomTheme };
 }
 
