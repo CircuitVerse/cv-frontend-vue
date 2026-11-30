@@ -3,7 +3,7 @@ import { deleteSelected } from "#/simulator/src/ux";
 import undo from "#/simulator/src/data/undo";
 import redo from "#/simulator/src/data/redo";
 import { fullView } from "#/simulator/src/ux";
-import { ZoomIn, ZoomOut, syncZoomSlider } from "#/simulator/src/listeners";
+import { ZoomIn, ZoomOut, syncZoomSlider, syncSliderFromScale } from "#/simulator/src/listeners";
 import { changeScale } from "#/simulator/src/canvasApi";
 import { gridUpdateSet, scheduleUpdate, updateCanvasSet } from "#/simulator/src/engine";
 
@@ -38,6 +38,7 @@ export function view(): void {
   fullView();
 }
 export function decrement(): void {
+  syncSliderFromScale();
   const slider = document.getElementById("customRange1") as HTMLInputElement | null;
   if (!slider) {
     ZoomOut();
@@ -53,11 +54,12 @@ export function decrement(): void {
     updateCanvasSet(true);
     changeScale(-0.1, "zoomButton", "zoomButton", 3);
     gridUpdateSet(true);
-    syncZoomSlider();
+    syncSliderFromScale();
     scheduleUpdate();
   }
 }
 export function increment(): void {
+  syncSliderFromScale();
   const slider = document.getElementById("customRange1") as HTMLInputElement | null;
   if (!slider) {
     ZoomIn();
@@ -74,7 +76,7 @@ export function increment(): void {
     updateCanvasSet(true);
     changeScale(0.1, "zoomButton", "zoomButton", 3);
     gridUpdateSet(true);
-    syncZoomSlider();
+    syncSliderFromScale();
     scheduleUpdate();
   }
 }

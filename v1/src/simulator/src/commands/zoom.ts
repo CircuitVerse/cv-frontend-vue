@@ -30,6 +30,15 @@ export function setCurLevel(value: number): void {
  */
 export function syncZoomSlider(): void {
   if (layoutModeGet()) return;
+  syncLevelFromScale();
+}
+
+/**
+ * Synchronizes zoomLevel and curLevel to match the current canvas scale.
+ * Unlike syncZoomSlider, this always runs — even in layout mode — so the
+ * wheel path stays accurate after the layout-mode guard would otherwise skip it.
+ */
+export function syncLevelFromScale(): void {
   const dpr = getEffectiveDpr();
   const maxLevel = getMaxZoomLevel(dpr);
   maxZoomLevel.value = maxLevel;
@@ -40,7 +49,7 @@ export function syncZoomSlider(): void {
 }
 
 export function increment(): void {
-  syncZoomSlider();
+  syncLevelFromScale();
   const dpr = getEffectiveDpr();
   const maxLevel = getMaxZoomLevel(dpr);
   maxZoomLevel.value = maxLevel;
@@ -52,13 +61,12 @@ export function increment(): void {
     updateCanvasSet(true);
     changeScale(changeInScale * 0.1, "zoomButton", "zoomButton", 3);
     gridUpdateSet(true);
-    if (layoutModeGet()) curLevel = zoomLevel.value;
-    else syncZoomSlider();
+    syncLevelFromScale();
   }
 }
 
 export function decrement(): void {
-  syncZoomSlider();
+  syncLevelFromScale();
   if (zoomLevel.value > 0 || globalScope.scale > 0.5) {
     const targetLevel = Math.max(0, zoomLevel.value - 1);
     const changeInScale = zoomLevel.value > 0 ? targetLevel - curLevel : -1;
@@ -66,8 +74,7 @@ export function decrement(): void {
     updateCanvasSet(true);
     changeScale(changeInScale * 0.1, "zoomButton", "zoomButton", 3);
     gridUpdateSet(true);
-    if (layoutModeGet()) curLevel = zoomLevel.value;
-    else syncZoomSlider();
+    syncLevelFromScale();
   }
 }
 

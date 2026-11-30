@@ -19,14 +19,12 @@
 import { onMounted } from "vue";
 import { changeScale } from "../../../simulator/src/canvasApi";
 import { updateCanvasSet, gridUpdateSet } from "../../../simulator/src/engine";
-import { layoutModeGet } from "../../../simulator/src/layoutMode";
 import {
   zoomLevel,
   maxZoomLevel,
   getMaxZoomLevel,
   getCurLevel,
-  setCurLevel,
-  syncZoomSlider,
+  syncLevelFromScale,
   increment,
   decrement,
 } from "../../../simulator/src/commands/zoom";
@@ -36,8 +34,7 @@ const onSliderChange = () => {
   updateCanvasSet(true);
   changeScale(changeInScale * 0.1, "zoomButton", "zoomButton", 3);
   gridUpdateSet(true);
-  if (layoutModeGet()) setCurLevel(zoomLevel.value);
-  else syncZoomSlider();
+  syncLevelFromScale();
 };
 
 onMounted(() => {

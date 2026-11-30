@@ -22,6 +22,7 @@ import {
 } from '../src/commands/zoom';
 import { onCanvasWheel } from '../src/commands/pointer';
 import { layoutModeSet } from '../src/layoutMode';
+import * as layoutMode from '../src/layoutMode';
 import { simulationArea } from '../src/simulationArea';
 
 const confirmSingleOptionMock = vi.fn();
@@ -305,6 +306,55 @@ describe('setup regression tests (v1)', () => {
 
             // Assert: slider remains unchanged because layout mode returns early
             expect(zoomLevel.value).toBe(10);
+        } finally {
+            layoutModeSet(false);
+        }
+    });
+
+    test('wheel zoom in layout mode keeps zoomLevel and curLevel synced with canvas scale', () => {
+        // Guards Comment 1: onCanvasWheel must update zoomLevel/curLevel even when
+        // layoutModeGet() is true.
+        setup();
+        globalScope.scale = 1.3;
+        zoomLevel.value = 8;
+        setCurLevel(8);
+        const layoutUpdateSpy = vi.spyOn(layoutMode, 'layoutUpdate').mockImplementation(() => {});
+        layoutModeSet(true);
+
+        try {
+            const wheelUp = new WheelEvent('wheel', { deltaY: -120, cancelable: true });
+            simulationArea.canvas.dispatchEvent(wheelUp);
+
+            // scale moved to 1.4 → level = round((1.4 - 0.5) * 10) = 9
+            expect(globalScope.scale).toBeCloseTo(1.4, 5);
+            expect(zoomLevel.value).toBe(9);
+            expect(getCurLevel()).toBe(9);
+        } finally {
+            layoutModeSet(false);
+            layoutUpdateSpy.mockRestore();
+        }
+    });
+
+    test('increment from endpoint in layout mode syncs zoomLevel to new scale and continues stepping', () => {
+        // Guards Comment 2 in v1: scale 4 (zoomLevel 35) -> enter layout mode (scale 1.3)
+        // Pressing + must sync zoomLevel to 9 (scale 1.4), then 10 (scale 1.5)
+        setup();
+        globalScope.scale = 4;
+        syncZoomSlider();
+        expect(zoomLevel.value).toBe(35);
+
+        layoutModeSet(true);
+        globalScope.scale = 1.3;
+        try {
+            increment();
+            expect(globalScope.scale).toBeCloseTo(1.4, 5);
+            expect(zoomLevel.value).toBe(9);
+            expect(getCurLevel()).toBe(9);
+
+            increment();
+            expect(globalScope.scale).toBeCloseTo(1.5, 5);
+            expect(zoomLevel.value).toBe(10);
+            expect(getCurLevel()).toBe(10);
         } finally {
             layoutModeSet(false);
         }

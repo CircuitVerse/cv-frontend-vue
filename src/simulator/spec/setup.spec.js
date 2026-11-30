@@ -746,4 +746,87 @@ describe('setup regression tests', () => {
         expect(globalScope.scale).toBeCloseTo(0.5, 5);
         expect(slider.value).toBe('0');
     });
+
+    test('increment from endpoint in layout mode syncs slider to new scale and continues stepping', () => {
+        // Guards Comment 2: scale 4 (level 35) -> enter layout mode (scale becomes 1.3 without moving slider)
+        // Pressing + takes endpoint fallback to 1.4 and must sync slider to 9 so further + steps to 1.5 / 10
+        $(document).off('input change', '#customRange1');
+        setup();
+        const slider = document.getElementById('customRange1');
+        globalScope.scale = 4;
+        syncZoomSlider();
+        expect(slider.value).toBe('35');
+
+        layoutModeSet(true);
+        globalScope.scale = 1.3;
+        try {
+            increment();
+            expect(globalScope.scale).toBeCloseTo(1.4, 5);
+            expect(slider.value).toBe('9');
+
+            increment();
+            expect(globalScope.scale).toBeCloseTo(1.5, 5);
+            expect(slider.value).toBe('10');
+        } finally {
+            layoutModeSet(false);
+        }
+    });
+
+    test('decrement after control swap in layout mode keeps scale at 0.5 and slider at 0', () => {
+        // Guards Comment 3: replacing #customRange1 with a fresh input (no value) in layout mode
+        // must re-sync slider and curLevel from globalScope.scale before reading slider.value
+        $(document).off('input change', '#customRange1');
+        setup();
+        globalScope.scale = 0.5;
+        syncZoomSlider();
+
+        layoutModeSet(true);
+        const oldSliders = Array.from(document.querySelectorAll('#customRange1'));
+        const freshSliders = oldSliders.map((old) => {
+            const fresh = document.createElement('input');
+            fresh.type = 'range';
+            fresh.id = 'customRange1';
+            fresh.min = '0';
+            fresh.max = '45';
+            old.replaceWith(fresh);
+            return fresh;
+        });
+        try {
+            decrement();
+            expect(globalScope.scale).toBeCloseTo(0.5, 5);
+            expect(freshSliders[0].value).toBe('0');
+        } finally {
+            freshSliders.forEach((fresh, i) => fresh.replaceWith(oldSliders[i]));
+            layoutModeSet(false);
+        }
+    });
+
+    test('increment after control swap in layout mode steps scale from 1.0 to 1.1 and slider to 6', () => {
+        // Guards Comment 3: replacing #customRange1 with a fresh input (no value) in layout mode
+        // at scale 1.0 (level 5) must step cleanly to 1.1 / level 6 on +
+        $(document).off('input change', '#customRange1');
+        setup();
+        globalScope.scale = 1.0;
+        syncZoomSlider();
+
+        layoutModeSet(true);
+        const oldSliders = Array.from(document.querySelectorAll('#customRange1'));
+        const freshSliders = oldSliders.map((old) => {
+            const fresh = document.createElement('input');
+            fresh.type = 'range';
+            fresh.id = 'customRange1';
+            fresh.min = '0';
+            fresh.max = '45';
+            old.replaceWith(fresh);
+            return fresh;
+        });
+        try {
+            increment();
+            expect(globalScope.scale).toBeCloseTo(1.1, 5);
+            expect(freshSliders[0].value).toBe('6');
+        } finally {
+            freshSliders.forEach((fresh, i) => fresh.replaceWith(oldSliders[i]));
+            layoutModeSet(false);
+        }
+    });
 });

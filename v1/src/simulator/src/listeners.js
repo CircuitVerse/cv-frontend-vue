@@ -64,6 +64,6 @@ export default function startListeners() {
     }
 }
 
-import { ZoomIn, ZoomOut, syncZoomSlider } from './commands/zoom';
-export { ZoomIn, ZoomOut, syncZoomSlider };
+import { ZoomIn, ZoomOut, syncZoomSlider, syncLevelFromScale } from './commands/zoom';
+export { ZoomIn, ZoomOut, syncZoomSlider, syncLevelFromScale };
 

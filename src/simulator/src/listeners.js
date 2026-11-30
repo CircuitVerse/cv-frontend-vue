@@ -803,7 +803,7 @@ function getEffectiveDpr() {
     return typeof window.lightMode !== 'undefined' && window.lightMode ? 1 : rawDpr;
 }
 
-function syncSliderFromScale() {
+export function syncSliderFromScale() {
     const slider = document.getElementById('customRange1');
     if (!slider) return;
     const dpr = getEffectiveDpr();
