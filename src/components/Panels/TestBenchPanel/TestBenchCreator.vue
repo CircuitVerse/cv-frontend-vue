@@ -368,7 +368,7 @@ const deleteGroup = (groupIndex: number) => {
 
 const increInputs = () => {
     groups.forEach((group) => {
-        const rows = group.inputs[0]?.length ?? 0;
+        const rows = const rows = group.inputs[0]?.length ?? group.outputs[0]?.length ?? 0;
         group.inputs.push(Array.from({ length: rows }, () => "0"));
     });
 
@@ -390,7 +390,7 @@ const deleteInput = (index:number) => {
 
 const increOutputs = () => {
     groups.forEach((group) => {
-        const rows = group.inputs[0]?.length ?? 0; // ← inputs to count rows
+        const rows = const rows = group.inputs[0]?.length ?? group.outputs[0]?.length ?? 0;
         group.outputs.push(Array.from({ length: rows }, () => "0"));
     });
 
