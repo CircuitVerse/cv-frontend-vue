@@ -321,4 +321,14 @@ describe("Theme subsystem and dialog", () => {
       defaultCustomTheme["--primary"],
     );
   });
+
+  it("clears stale theme CSS variables when switching to a theme that omits them", () => {
+    updateThemeForStyle("High Contrast");
+    expect(document.documentElement.style.getPropertyValue("--text-circuit")).toBe("black");
+    expect(document.documentElement.style.getPropertyValue("--context-text-hov")).toBe("black");
+
+    updateThemeForStyle("Night Sky");
+    expect(document.documentElement.style.getPropertyValue("--text-circuit")).toBe("");
+    expect(document.documentElement.style.getPropertyValue("--context-text-hov")).toBe("");
+  });
 });
