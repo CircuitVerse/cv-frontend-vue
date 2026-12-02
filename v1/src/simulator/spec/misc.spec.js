@@ -108,13 +108,23 @@ describe('Simulator Misc-Elements Testing', () => {
                 ['AND NOT with equal inputs', 4, maximum, maximum, 0],
                 ['OR NOT', 5, 0, 0, maximum],
                 ['OR NOT with all bits cleared', 5, 0, maximum, 0],
-            ])(`${bitWidth}-bit %s stays unsigned and renders its connected Output`,
+            ])(
+                `${bitWidth}-bit %s stays unsigned and renders its connected Output`,
                 (_operation, control, a, b, expected) => {
                     const scope = new Scope('ALULogicalOutputs');
                     const alu = new ALU(0, 0, scope, 'RIGHT', bitWidth);
-                    const inputA = new ConstantVal(0, 0, scope, 'RIGHT', bitWidth, a.toString(2).padStart(bitWidth, '0'));
-                    const inputB = new ConstantVal(0, 0, scope, 'RIGHT', bitWidth, b.toString(2).padStart(bitWidth, '0'));
-                    const controlInput = new ConstantVal(0, 0, scope, 'RIGHT', 3, control.toString(2).padStart(3, '0'));
+                    const inputA = new ConstantVal(
+                        0, 0, scope, 'RIGHT', bitWidth,
+                        a.toString(2).padStart(bitWidth, '0')
+                    );
+                    const inputB = new ConstantVal(
+                        0, 0, scope, 'RIGHT', bitWidth,
+                        b.toString(2).padStart(bitWidth, '0')
+                    );
+                    const controlInput = new ConstantVal(
+                        0, 0, scope, 'RIGHT', 3,
+                        control.toString(2).padStart(3, '0')
+                    );
                     const output = new Output(0, 0, scope, 'LEFT', bitWidth);
 
                     inputA.output1.connect(alu.inp1);
@@ -128,7 +138,8 @@ describe('Simulator Misc-Elements Testing', () => {
                     expect(output.inp1.value).toBe(expected);
                     expect(alu.carryOut.value).toBe(0);
                     expect(() => output.customDraw()).not.toThrow();
-                });
+                }
+            );
         }
     });
 
