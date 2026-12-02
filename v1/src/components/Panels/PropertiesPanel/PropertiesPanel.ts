@@ -57,8 +57,7 @@ export function showPropertiesPanel() {
     ) {
       propertiesPanelStore.panelType.value = 1;
       propertiesPanelStore.panelBodyHeader.value = "PROJECT PROPERTIES";
-      if (!simulationArea.lastSelected)
-        propertiesPanelStore.propertiesPanelObj.value = undefined;
+      if (!simulationArea.lastSelected) propertiesPanelStore.propertiesPanelObj.value = undefined;
     } else {
       propertiesPanelStore.panelType.value = 2;
       propertiesPanelStore.panelBodyHeader.value =
