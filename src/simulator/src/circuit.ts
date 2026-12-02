@@ -67,7 +67,12 @@ export function resetScopeList() {
  * Sets flags to make updates, resets most of the things
  */
 export function switchCircuit(id: string) {
-  // TODO: fix tomorrow
+  // A saved project's focussedCircuit can reference a scope that no longer
+  // exists (e.g. a deleted circuit); bail out instead of crashing on it.
+  if (scopeList[id] === undefined) {
+    console.warn(`switchCircuit: no circuit with id "${id}"`);
+    return;
+  }
   const simulatorStore = SimulatorStore();
   const { circuit_list } = toRefs(simulatorStore);
   const { activeCircuit } = toRefs(simulatorStore);
@@ -275,6 +280,11 @@ export function newCircuit(
  * Used to change name of a circuit
  */
 export function changeCircuitName(name: string, id = globalScope.id) {
+  // Ignore renames for a circuit id that no longer exists in scopeList.
+  if (scopeList[id] === undefined) {
+    console.warn(`changeCircuitName: no circuit with id "${id}"`);
+    return;
+  }
   const simulatorStore = SimulatorStore();
   const { circuit_list, activeCircuit } = toRefs(simulatorStore);
   name = name || "Untitled";
