@@ -3,6 +3,7 @@
       v-if="!propertiesPanelStore.inLayoutMode"
       v-model="simulatorMobileStore.showPropertiesPanel"
       :persistent="false"
+      @after-enter="bindMobilePropertyHandlers"
   >
     <div id="moduleProperty-inner" class="messageBoxContent moduleProperty">
         <div id="moduleProperty-header">{{ propertiesPanelStore.panelBodyHeader }}</div>
@@ -173,9 +174,13 @@ watch(
 
 let propertiesPanelInterval: ReturnType<typeof setInterval> | null = null
 
+function bindMobilePropertyHandlers() {
+  nextTick(() => checkPropertiesUpdate())
+}
+
 onMounted(() => {
   // checks for which type of properties panel to show
-  nextTick(() => checkPropertiesUpdate())
+  bindMobilePropertyHandlers()
   propertiesPanelInterval = setInterval(showPropertiesPanel, 100)
 })
 

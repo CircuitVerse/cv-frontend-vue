@@ -14,6 +14,7 @@ vi.mock("codemirror-editor-vue3", () => ({
 
 import * as ux from "#/simulator/src/ux";
 import { simulationArea } from "#/simulator/src/simulationArea";
+import { useState } from "#/store/SimulatorStore/state";
 import { showPropertiesPanel } from "#/components/Panels/PropertiesPanel/PropertiesPanel";
 import PropertiesPanel from "#/components/Panels/PropertiesPanel/PropertiesPanel.vue";
 
@@ -47,6 +48,13 @@ describe("PropertiesPanel update gating", () => {
     showPropertiesPanel();
     await nextTick();
     expect(checkSpy).toHaveBeenCalledTimes(2);
+
+    const simulatorState = useState();
+    simulatorState.activeCircuit = { id: "circuit-2", name: "Sub" } as any;
+    showPropertiesPanel();
+    showPropertiesPanel();
+    await nextTick();
+    expect(checkSpy).toHaveBeenCalledTimes(3);
   });
 
   it("does not re-run checkPropertiesUpdate on every animation frame while idle", async () => {

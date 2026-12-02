@@ -4,18 +4,24 @@ import { layoutModeGet } from "#/simulator/src/layoutMode";
 import { simulationArea } from "#/simulator/src/simulationArea";
 import { prevPropertyObjSet } from "#/simulator/src/ux";
 import { usePropertiesPanelStore } from "#/store/propertiesPanelStore";
+import { useState } from "#/store/SimulatorStore/state";
 import { layoutFunctions } from "#/simulator/src/layoutMode";
 import { scheduleUpdate } from "#/simulator/src/engine";
 
 export function showPropertiesPanel() {
   const propertiesPanelStore = toRefs(usePropertiesPanelStore());
+  const simulatorState = useState();
 
   const currentLayoutMode = layoutModeGet();
+  const currentCircuitId = simulatorState.activeCircuit?.id;
   const layoutChanged = propertiesPanelStore.inLayoutMode.value != currentLayoutMode;
   const objChanged =
     toRaw(propertiesPanelStore.propertiesPanelObj.value) != simulationArea.lastSelected;
+  const circuitChanged = propertiesPanelStore.activeCircuitId.value !== currentCircuitId;
 
-  if (!layoutChanged && !objChanged) return;
+  if (!layoutChanged && !objChanged && !circuitChanged) return;
+
+  propertiesPanelStore.activeCircuitId.value = currentCircuitId;
 
   if (layoutChanged) {
     propertiesPanelStore.inLayoutMode.value = currentLayoutMode;
