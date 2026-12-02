@@ -1,20 +1,26 @@
 import { checkPropertiesUpdate } from "#/simulator/src/ux";
-import { toRaw } from "vue";
+import { nextTick, toRaw, toRefs } from "vue";
 import { layoutModeGet } from "#/simulator/src/layoutMode";
 import { simulationArea } from "#/simulator/src/simulationArea";
 import { prevPropertyObjSet } from "#/simulator/src/ux";
 import { usePropertiesPanelStore } from "#/store/propertiesPanelStore";
 import { layoutFunctions } from "#/simulator/src/layoutMode";
 import { scheduleUpdate } from "#/simulator/src/engine";
-import { toRefs } from "vue";
 
 export function showPropertiesPanel() {
   const propertiesPanelStore = toRefs(usePropertiesPanelStore());
 
-  if (propertiesPanelStore.inLayoutMode.value != layoutModeGet())
-    propertiesPanelStore.inLayoutMode.value = layoutModeGet();
-  checkPropertiesUpdate();
-  if (toRaw(propertiesPanelStore.propertiesPanelObj.value) == simulationArea.lastSelected) return;
+  const currentLayoutMode = layoutModeGet();
+  const layoutChanged = propertiesPanelStore.inLayoutMode.value != currentLayoutMode;
+  const objChanged =
+    toRaw(propertiesPanelStore.propertiesPanelObj.value) != simulationArea.lastSelected;
+
+  if (!layoutChanged && !objChanged) return;
+
+  if (layoutChanged) {
+    propertiesPanelStore.inLayoutMode.value = currentLayoutMode;
+  }
+
   prevPropertyObjSet(simulationArea.lastSelected);
   propertiesPanelStore.propertiesPanelObj.value = simulationArea.lastSelected;
   if (simulationArea.lastSelected && simulationArea.lastSelected.newElement) {
@@ -53,6 +59,9 @@ export function showPropertiesPanel() {
         propertiesPanelStore.propertiesPanelObj.value.objectType;
     }
   }
+  nextTick(() => {
+    checkPropertiesUpdate();
+  });
 }
 
 export function layoutFunction(func: string) {

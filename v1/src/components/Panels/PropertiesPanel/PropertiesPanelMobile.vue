@@ -149,7 +149,8 @@ import SubcircuitProperty from './ModuleProperty/SubcircuitProperty/SubcircuitPr
 import HelpButton from '../Shared/HelpButton.vue'
 import { showPropertiesPanel } from './PropertiesPanel'
 import { layoutFunction } from './PropertiesPanel'
-import { watch } from 'vue'
+import { checkPropertiesUpdate } from '#/simulator/src/ux'
+import { nextTick, watch } from 'vue'
 import { useLayoutStore } from '#/store/layoutStore'
 import { usePropertiesPanelStore } from '#/store/propertiesPanelStore'
 
@@ -174,6 +175,7 @@ let propertiesPanelInterval: ReturnType<typeof setInterval> | null = null
 
 onMounted(() => {
   // checks for which type of properties panel to show
+  nextTick(() => checkPropertiesUpdate())
   propertiesPanelInterval = setInterval(showPropertiesPanel, 100)
 })
 
