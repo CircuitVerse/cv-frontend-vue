@@ -4,6 +4,10 @@ import circuitData from './circuits/misc-circuitdata.json';
 import testData from './testData/misc-testdata.json';
 import { runAll } from '../src/testbench';
 import Splitter from '../src/modules/Splitter';
+import ALU from '../src/modules/ALU';
+import ConstantVal from '../src/modules/ConstantVal';
+import Output from '../src/modules/Output';
+import { play } from '../src/engine';
 import verilogMultiplier from '../src/modules/verilogMultiplier';
 import verilogPower from '../src/modules/verilogPower';
 import Scope from '../src/circuit';
@@ -86,6 +90,46 @@ describe('Simulator Misc-Elements Testing', () => {
     test('ALU working', () => {
         const result = runAll(testData.ALU);
         expect(result.summary.passed).toBe(28);
+    });
+
+    describe('ALU unsigned logical outputs', () => {
+        afterEach(() => simulationArea.simulationQueue.reset());
+
+        for (const bitWidth of [1, 8, 31, 32]) {
+            const maximum = 2 ** bitWidth - 1;
+            const highBit = 2 ** (bitWidth - 1);
+
+            test.each([
+                ['AND', 0, highBit, maximum, highBit],
+                ['AND with zero', 0, maximum, 0, 0],
+                ['OR', 1, highBit, 0, highBit],
+                ['OR with zero', 1, 0, 0, 0],
+                ['AND NOT', 4, highBit, 0, highBit],
+                ['AND NOT with equal inputs', 4, maximum, maximum, 0],
+                ['OR NOT', 5, 0, 0, maximum],
+                ['OR NOT with all bits cleared', 5, 0, maximum, 0],
+            ])(`${bitWidth}-bit %s stays unsigned and renders its connected Output`,
+                (_operation, control, a, b, expected) => {
+                    const scope = new Scope('ALULogicalOutputs');
+                    const alu = new ALU(0, 0, scope, 'RIGHT', bitWidth);
+                    const inputA = new ConstantVal(0, 0, scope, 'RIGHT', bitWidth, a.toString(2).padStart(bitWidth, '0'));
+                    const inputB = new ConstantVal(0, 0, scope, 'RIGHT', bitWidth, b.toString(2).padStart(bitWidth, '0'));
+                    const controlInput = new ConstantVal(0, 0, scope, 'RIGHT', 3, control.toString(2).padStart(3, '0'));
+                    const output = new Output(0, 0, scope, 'LEFT', bitWidth);
+
+                    inputA.output1.connect(alu.inp1);
+                    inputB.output1.connect(alu.inp2);
+                    controlInput.output1.connect(alu.controlSignalInput);
+                    alu.output.connect(output.inp1);
+
+                    play(scope, true);
+
+                    expect(alu.output.value).toBe(expected);
+                    expect(output.inp1.value).toBe(expected);
+                    expect(alu.carryOut.value).toBe(0);
+                    expect(() => output.customDraw()).not.toThrow();
+                });
+        }
     });
 
     test('Adder working', () => {
