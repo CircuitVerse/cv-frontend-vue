@@ -40,7 +40,7 @@ export function showPropertiesPanel() {
   if (propertiesPanelStore.inLayoutMode.value) {
     // will look into it later !!!
     if (
-      simulationArea.lastSelected === undefined ||
+      !simulationArea.lastSelected ||
       ["Wire", "CircuitElement", "Node"].indexOf(simulationArea.lastSelected.objectType) !== -1
     ) {
       propertiesPanelStore.panelType.value = 1;
@@ -52,12 +52,12 @@ export function showPropertiesPanel() {
     }
   } else {
     if (
-      simulationArea.lastSelected === undefined ||
+      !simulationArea.lastSelected ||
       ["Wire", "CircuitElement", "Node"].indexOf(simulationArea.lastSelected.objectType) !== -1
     ) {
       propertiesPanelStore.panelType.value = 1;
       propertiesPanelStore.panelBodyHeader.value = "PROJECT PROPERTIES";
-      if (simulationArea.lastSelected === undefined)
+      if (!simulationArea.lastSelected)
         propertiesPanelStore.propertiesPanelObj.value = undefined;
     } else {
       propertiesPanelStore.panelType.value = 2;
