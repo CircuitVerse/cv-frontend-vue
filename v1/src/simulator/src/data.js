@@ -10,7 +10,7 @@ import { colorThemes } from './themer/themer'
 import { showTourGuide } from './tutorials'
 import { createVerilogCircuit } from './Verilog2CV'
 import { generateVerilog } from './verilog'
-import { bitConverterDialog, showError } from './utils'
+import { bitConverterDialog, showError, showMessage } from './utils'
 import { keyBinder } from '#/components/DialogBox/CustomShortcut.vue'
 import { ExportProject } from '#/components/DialogBox/ExportProject.vue'
 import { ImportProject } from '#/components/DialogBox/ImportProject.vue'
@@ -21,6 +21,11 @@ import { backUp, scheduleBackup } from './data/backupCircuit'
 import { simulationArea } from './simulationArea'
 import { syncTestbenchWithScope } from './testbench'
 import { partialBeautifyCircuit } from './data/partialBeautify'
+
+/** Safely unwrap scopeList whether it's a plain object or a Vue ref */
+function getScopeList() {
+  return scopeList?.value ?? scopeList;
+}
 
 let beautifyInProgress = false;
 
@@ -79,7 +84,10 @@ async function triggerBeautifyCircuit() {
   }
   beautifyInProgress = true;
 
-  const scopes = Object.values(scopeList);
+  // ── Progress: Full Beautification Start ──
+  showMessage("🎨 Full Beautification started...");
+
+  const scopes = Object.values(getScopeList());
   const activeCircuitId = String(globalScope.id);
   const savedScopeState = new Map(
     scopes.map((scope) => [
@@ -101,19 +109,23 @@ async function triggerBeautifyCircuit() {
       throw new Error(`Active circuit "${activeCircuitId}" was not found.`);
     }
 
+    // Store original canonical hash for logic integrity verification
+    const originalHash = project.canonicalHash;
+    console.log(`🔍 [beautifyCircuit] Original circuit canonical hash: ${originalHash}`);
+
     activeCircuit.layout = undefined;
     const result = await importCanonical(project);
     if (!result.success) throw new Error(result.errors.join("\n"));
 
     for (const [id, state] of savedScopeState) {
-      const rebuiltScope = scopeList[id];
+      const rebuiltScope = getScopeList()[id];
       if (!rebuiltScope) continue;
       rebuiltScope.backups = [...state.backups];
       rebuiltScope.history = [...state.history];
       rebuiltScope.testbenchData = state.testbenchData;
     }
 
-    const rebuiltScope = scopeList[activeCircuitId];
+    const rebuiltScope = getScopeList()[activeCircuitId];
     if (!rebuiltScope) {
       throw new Error(`Rebuilt circuit "${activeCircuitId}" was not found.`);
     }
@@ -123,6 +135,27 @@ async function triggerBeautifyCircuit() {
     }
     scheduleBackup(rebuiltScope);
     syncTestbenchWithScope(rebuiltScope);
+
+    // ── Progress: Beautification Done ──
+    showMessage("✅ Beautification done");
+
+    // ── Progress: Post-Beautification Test Run ──
+    showMessage("🔬 Post-beautification logic integrity test running...");
+
+    const { canonicalHash: newHash } = await canonicaliseProject(Object.values(getScopeList()));
+
+    if (newHash === originalHash) {
+      // ── Progress: Test Verified ──
+      showMessage("✅ Test verified: logic integrity preserved");
+      console.log(`✅ [beautifyCircuit] Logic integrity VERIFIED: canonical hash preserved (${newHash})`);
+    } else {
+      // ── Progress: Test Failed, Circuit Restored ──
+      showError("❌ Test failed: logic integrity check failed — circuit restored");
+      console.error(`❌ [beautifyCircuit] Logic integrity FAILED: hash changed!`);
+      console.error(`   Original: ${originalHash}`);
+      console.error(`   After:    ${newHash}`);
+      throw new Error("Beautification altered circuit logic — canonical hash mismatch");
+    }
   } catch (err) {
     console.error("[beautifyCircuit] Error:", err);
     if (originalProject) {
@@ -132,18 +165,18 @@ async function triggerBeautifyCircuit() {
           throw new Error(rollbackResult.errors.join("\n"));
         }
         for (const [id, state] of savedScopeState) {
-          const restoredScope = scopeList[id];
+          const restoredScope = getScopeList()[id];
           if (!restoredScope) continue;
           restoredScope.backups = [...state.backups];
           restoredScope.history = [...state.history];
           restoredScope.testbenchData = state.testbenchData;
         }
-        syncTestbenchWithScope(scopeList[activeCircuitId]);
+        syncTestbenchWithScope(getScopeList()[activeCircuitId]);
       } catch (rollbackError) {
         console.error("[beautifyCircuit] Rollback failed:", rollbackError);
       }
     }
-    showError("Beautify Circuit failed.");
+    showError(`Beautify Circuit failed: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
     beautifyInProgress = false;
   }
@@ -160,6 +193,19 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
   if (beautifyInProgress) return;
   beautifyInProgress = true;
 
+  // ── Progress: Partial Beautification Start ──
+  showMessage("🎨 Partial Beautification started...");
+
+  // Snapshot FULL project canonical state for reliable restore (same as full beautify)
+  let originalProject;
+  try {
+    const scopes = Object.values(getScopeList());
+    originalProject = await canonicaliseProject(scopes);
+    originalProject = JSON.parse(JSON.stringify(originalProject));
+  } catch (e) {
+    console.error("[partialBeautifyCircuit] Failed to capture original project:", e);
+  }
+
   // Snapshot before-state so the operation is undoable.
   const preBackup = JSON.stringify(backUp(globalScope));
   if (globalScope.backups[globalScope.backups.length - 1] !== preBackup) {
@@ -172,6 +218,13 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
     const { netlist } = canonicalScope;
     const { components, nets } = netlist;
 
+    // Store original canonical hash for logic integrity verification
+    const originalHash = canonicalScope.canonicalHash;
+    console.log(`🔍 [partialBeautifyCircuit] Original circuit canonical hash: ${originalHash}`);
+
+    // ── Progress: Beautification in progress ──
+    showMessage("🔧 Beautifying selected components...");
+
     await partialBeautifyCircuit(
       selectedComponents,
       components,
@@ -181,10 +234,69 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
       globalScope,
     );
 
-    scheduleBackup(globalScope);
+    // ── Progress: Beautification Done ──
+    showMessage("✅ Partial beautification done");
+
+    // ── Progress: Post-Beautification Test Run ──
+    showMessage("🔬 Post-beautification logic integrity test running...");
+
+    const { canonicalScope: newScope } = await canonicaliseScopeWithInstanceMap(globalScope);
+    const newHash = newScope.canonicalHash;
+
+    if (newHash === originalHash) {
+      // ── Progress: Test Verified ──
+      showMessage("✅ Test verified: logic integrity preserved");
+      console.log(`✅ [partialBeautifyCircuit] Logic integrity VERIFIED: canonical hash preserved (${newHash})`);
+      scheduleBackup(globalScope);
+    } else {
+      // Hash mismatch - circuit logic was altered, revert using full project re-import
+      console.error(`❌ [partialBeautifyCircuit] Logic integrity FAILED: hash changed!`);
+      console.error(`   Original: ${originalHash}`);
+      console.error(`   After:    ${newHash}`);
+
+      // ── Progress: Test Failed, Circuit Restored ──
+      showError("❌ Test failed: logic integrity check failed — circuit restored");
+
+      // Restore by re-importing the full original project (same as full beautify)
+      console.log("🔄 [partialBeautifyCircuit] Reverting circuit to pre-beautification state...");
+      try {
+        if (originalProject) {
+          const restoreResult = await importCanonical(originalProject);
+          if (!restoreResult.success) {
+            throw new Error(restoreResult.errors.join("\n"));
+          }
+          console.log("✅ [partialBeautifyCircuit] Circuit reverted successfully via full project re-import");
+        } else {
+          // Fallback: try scope-level restore
+          const restoreData = JSON.parse(preBackup);
+          const { loadScope } = await import('./data/load');
+          loadScope(globalScope, restoreData);
+          console.log("✅ [partialBeautifyCircuit] Circuit reverted successfully via scope restore");
+        }
+      } catch (restoreErr) {
+        console.error("[partialBeautifyCircuit] Restore failed:", restoreErr);
+      }
+
+      // ── Progress: Try Full Beautification ──
+      // Show error for longer duration (5 seconds) so user can read it
+      showError("🔄 Partial beautification failed. Try full 'Beautify Circuit' (no selection) instead.", 5000);
+    }
   } catch (err) {
     console.error("[partialBeautifyCircuit] Error:", err);
-    showError("Partial Beautify Circuit failed.");
+    // If partial beautify throws, also try to revert using full project re-import
+    if (originalProject) {
+      try {
+        const restoreResult = await importCanonical(originalProject);
+        if (!restoreResult.success) {
+          throw new Error(restoreResult.errors.join("\n"));
+        }
+        console.log("🔄 [partialBeautifyCircuit] Reverted after error via full project re-import");
+      } catch (restoreErr) {
+        console.error("[partialBeautifyCircuit] Restore failed:", restoreErr);
+      }
+    }
+    // Show error for longer duration (5 seconds) so user can read it
+    showError(`Partial Beautify Circuit failed: ${err instanceof Error ? err.message : String(err)}`, 5000);
   } finally {
     beautifyInProgress = false;
   }

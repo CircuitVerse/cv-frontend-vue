@@ -953,13 +953,7 @@ export async function partialBeautifyCircuit(
   }
 
   // ── 7. Make space in surrounding circuit if colliding ────────────────────
-  makeSpaceForSelection(
-    scope,
-    selectedOldBox,
-    clearanceBox,
-    unselectedComponents,
-    touchedNodes,
-  );
+  makeSpaceForSelection(scope, selectedOldBox, clearanceBox, unselectedComponents, touchedNodes);
 
   // ── 8. Place selected components at translated ELK coordinates ───────────
   for (const comp of selectedCanonicalComponents) {
@@ -1023,7 +1017,14 @@ export async function partialBeautifyCircuit(
       .filter((n): n is Node => n !== null);
     const netNodeMap = new Map<string, Node>();
     for (let i = 1; i < portNodes.length; i++) {
-      connectOrthogonal(scope, portNodes[i - 1], portNodes[i], net.bitWidth, netNodeMap, touchedNodes);
+      connectOrthogonal(
+        scope,
+        portNodes[i - 1],
+        portNodes[i],
+        net.bitWidth,
+        netNodeMap,
+        touchedNodes,
+      );
     }
   }
 

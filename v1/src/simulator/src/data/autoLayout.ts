@@ -126,9 +126,7 @@ function buildVirtualElkNodes(terminals: VirtualBoundaryTerminal[]): {
   inputNodes: ElkNode[];
   outputNodes: ElkNode[];
 } {
-  const inputs = terminals
-    .filter((t) => t.role === "INPUT")
-    .sort((a, b) => a.anchorY - b.anchorY);
+  const inputs = terminals.filter((t) => t.role === "INPUT").sort((a, b) => a.anchorY - b.anchorY);
   const outputs = terminals
     .filter((t) => t.role === "OUTPUT")
     .sort((a, b) => a.anchorY - b.anchorY);

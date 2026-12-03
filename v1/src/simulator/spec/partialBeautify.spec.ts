@@ -65,7 +65,7 @@ vi.mock("codemirror", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
-    fromTextArea: vi.fn(() => ({ setValue: () => { } })),
+    fromTextArea: vi.fn(() => ({ setValue: () => {} })),
   };
 });
 
@@ -79,7 +79,7 @@ vi.mock("codemirror-editor-vue3", () => ({
 const elkRecorder: { lastGraph: any } = { lastGraph: null };
 
 vi.mock("elkjs/lib/elk-worker.min.js?worker", () => ({
-  default: class FakeELKWorker { },
+  default: class FakeELKWorker {},
 }));
 
 vi.mock("elkjs/lib/elk-api.js", () => ({

@@ -6,23 +6,21 @@ export const useActions = defineStore("simulatorStore.actions", () => {
 
   function showTitle(): void {}
 
-  function showMessage(message: string, type: "error" | "success") {
+  function showMessage(message: string, type: "error" | "success", duration?: number) {
     if (type === "error") {
       state.errorMessages.push(message);
     } else {
       state.successMessages.push(message);
     }
 
-    setTimeout(
-      () => {
-        if (type === "error") {
-          state.errorMessages.shift();
-        } else {
-          state.successMessages.shift();
-        }
-      },
-      type === "error" ? 1500 : 2500,
-    );
+    const timeout = duration ?? (type === "error" ? 1500 : 2500);
+    setTimeout(() => {
+      if (type === "error") {
+        state.errorMessages.shift();
+      } else {
+        state.successMessages.shift();
+      }
+    }, timeout);
   }
 
   // Note you are free to define as many internal functions as you want.

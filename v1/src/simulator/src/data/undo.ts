@@ -15,7 +15,8 @@ declare let globalScope: Scope;
  * @category data
  */
 export default function undo(scope: Scope = globalScope): void {
-  if (layoutModeGet() || scope.backups.length < 2) return;
+  // Guard: globalScope may be undefined after failed beautification
+  if (!scope || layoutModeGet() || scope.backups.length < 2) return;
 
   const { ox, oy, scale } = saveGlobalScopePosition();
   resetGlobalScopePosition();
@@ -35,6 +36,7 @@ export default function undo(scope: Scope = globalScope): void {
 }
 
 function saveGlobalScopePosition() {
+  if (!globalScope) return { ox: 0, oy: 0, scale: 1 };
   return {
     ox: globalScope.ox,
     oy: globalScope.oy,
@@ -43,6 +45,7 @@ function saveGlobalScopePosition() {
 }
 
 function resetGlobalScopePosition() {
+  if (!globalScope) return;
   globalScope.ox = 0;
   globalScope.oy = 0;
 }
