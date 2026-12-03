@@ -7,7 +7,7 @@
       min="0"
       :max="maxZoomLevel"
       step="1"
-      v-model.number="zoomLevel"
+      :value="zoomLevel"
       @input="onSliderChange"
     />
     <span id="slider_value"></span>
@@ -28,7 +28,8 @@ import {
   decrement,
 } from "../../../simulator/src/commands/zoom";
 
-const onSliderChange = () => {
+const onSliderChange = (e: Event) => {
+  zoomLevel.value = Number((e.target as HTMLInputElement).value);
   const delta = 0.5 + zoomLevel.value * 0.1 - globalScope.scale;
   updateCanvasSet(true);
   changeScale(delta, "zoomButton", "zoomButton", 3);

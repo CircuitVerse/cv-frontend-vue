@@ -9,7 +9,7 @@ import { dots } from './canvasApi'
 import { update, updateSimulationSet, updateCanvasSet } from './engine'
 import { setupUI } from './ux'
 import startMainListeners from './listeners'
-import { syncZoomSlider } from './commands/zoom'
+import { syncZoomSlider, syncLevelFromScale } from './commands/zoom'
 import { newCircuit } from './circuit'
 import load from './data/load'
 import save, { setProjectName } from './data/save'
@@ -120,6 +120,7 @@ export function resetup() {
     update() // INEFFICIENT, needs to be deprecated
     simulationArea.prevScale = 0
     dots()
+    syncLevelFromScale()
 }
 
 window.onresize = resetup // listener

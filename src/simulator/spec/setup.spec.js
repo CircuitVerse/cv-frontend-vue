@@ -275,6 +275,19 @@ describe('setup regression tests', () => {
         setup();
     }
 
+    test('embedded setup tolerates a missing zoom slider', () => {
+        const previousEmbed = window.embed;
+        window.embed = true;
+        getSlider()?.remove();
+
+        try {
+            expect(() => setup()).not.toThrow();
+        } finally {
+            if (previousEmbed === undefined) delete window.embed;
+            else window.embed = previousEmbed;
+        }
+    });
+
     function withLayoutUpdateMock(fn) {
         const spy = vi.spyOn(layoutMode, 'layoutUpdate').mockImplementation(() => {});
         try {
@@ -365,7 +378,7 @@ describe('setup regression tests', () => {
         expectZoom(34, scaleAtMax - 0.1);
     });
 
-    test('DPR 2 supports full [0.5, 8.0] range and wheel sync, while lightMode enforces DPR 1 limits after setup()', () => {
+    test('DPR 2 supports full [0.5, 8.0] range and wheel sync, while lightMode enforces DPR 1 limits', () => {
         reloadAtDpr2();
         const slider = getSlider();
         expect(slider.max).toBe('75');
@@ -388,12 +401,16 @@ describe('setup regression tests', () => {
         expect(globalScope.scale).toBeCloseTo(7.9, 5);
 
         toggleLightModeViaUi(true);
-        const simAreaBeforeReload = getSimArea();
-        simAreaBeforeReload.parentNode.replaceChild(simAreaBeforeReload.cloneNode(true), simAreaBeforeReload);
-        $(document).off('input change', '#customRange1');
-        setup();
         expect(slider.max).toBe('35');
-        expectZoom(5, 1.0);
+        expectZoom(35, 3.95);
+
+        toggleLightModeViaUi(false);
+        expect(slider.max).toBe('75');
+        expectZoom(74, 7.9);
+
+        toggleLightModeViaUi(true);
+        expect(slider.max).toBe('35');
+        expectZoom(35, 3.95);
 
         dragSliderTo(35);
         expect(globalScope.scale).toBeCloseTo(4.0, 5);
@@ -590,5 +607,15 @@ describe('setup regression tests', () => {
         expect(globalScope.scale).not.toBeCloseTo(2.5, 5);
         expect(globalScope.scale).not.toBeCloseTo(1, 5);
         expect(getSlider().value).toBe(expectedFittedLevel);
+
+        const previousEmbed = window.embed;
+        window.embed = true;
+        getSlider().remove();
+        try {
+            expect(() => load(dataWithFocus)).not.toThrow();
+        } finally {
+            if (previousEmbed === undefined) delete window.embed;
+            else window.embed = previousEmbed;
+        }
     });
 });
