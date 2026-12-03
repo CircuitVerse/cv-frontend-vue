@@ -355,6 +355,25 @@ function makeSpaceForSelection(
     return; // Space already exists — keep surrounding circuit untouched.
   }
 
+  // Determines the half-plane push for a point relative to the old selection box.
+  // Points on the left side get pushed left by dxLeft, right side by dxRight,
+  // top side pushed up by dyUp (negative), bottom side pushed down by dyDown (positive).
+  function shiftForPoint(x: number, y: number): { dx: number; dy: number } {
+    let dx = 0;
+    let dy = 0;
+    if (x <= selectedOldBox.minX + GRID) {
+      dx = -dxLeft;
+    } else if (x >= selectedOldBox.maxX - GRID) {
+      dx = dxRight;
+    }
+    if (y <= selectedOldBox.minY + GRID) {
+      dy = -dyUp;
+    } else if (y >= selectedOldBox.maxY - GRID) {
+      dy = dyDown;
+    }
+    return { dx, dy };
+  }
+
   // For components that fell in the min-penetration branch, apply their own push direction
   // rather than a global half-plane shift. Store per-component displacement.
   const perComponentShift = new Map<CVComponent, { dx: number; dy: number }>();
@@ -807,6 +826,28 @@ function routeBoundaryNet(
       connectOrthogonal(scope, a, b, bitWidth, netNodeMap, touchedNodes);
       addedSegments.push([a.absX(), a.absY(), b.absX(), b.absY()]);
     }
+
+    // Mark all grid cells along connected trunk segments as join points for later fan-out branches.
+    // This lets a later anchor join the interior of a straight trunk instead of stacking a parallel wire.
+    for (let i = 1; i < chain.length; i++) {
+      const a = chain[i - 1];
+      const b = chain[i];
+      const x1 = a.absX();
+      const y1 = a.absY();
+      const x2 = b.absX();
+      const y2 = b.absY();
+      if (x1 === x2) {
+        const step = y2 > y1 ? GRID : -GRID;
+        for (let y = y1 + step; y !== y2; y += step) {
+          goalCells.set(cellIndex(ctx, Math.round(x1 / GRID), Math.round(y / GRID)), b);
+        }
+      } else if (y1 === y2) {
+        const step = x2 > x1 ? GRID : -GRID;
+        for (let x = x1 + step; x !== x2; x += step) {
+          goalCells.set(cellIndex(ctx, Math.round(x / GRID), Math.round(y1 / GRID)), b);
+        }
+      }
+    }
   }
 
   // Register finished net segments so subsequent boundary nets space around them.
@@ -1082,6 +1123,7 @@ export async function partialBeautifyCircuit(
           stubIntermediates.set(conn, portNode);
         }
       }
+    }
 
     const netNodeMap = new Map<string, Node>();
     for (let i = 1; i < portNodes.length; i++) {
