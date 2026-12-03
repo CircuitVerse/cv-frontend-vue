@@ -1,3 +1,4 @@
+import { nextTick } from 'vue';
 import { describe, test, expect, vi, beforeEach, afterEach } from 'vitest';
 import { setup } from '../src/setup';
 import { generateSaveData } from '../src/data/save';
@@ -9,21 +10,13 @@ import i18n from '#/locales/i18n';
 import vuetify from '#/plugins/vuetify';
 import { routes } from '#/router';
 import { useProjectStore } from '#/store/projectStore';
-import { zoomToFit } from '#/components/Navbar/QuickButton/QuickButton';
-import { changeScale } from '../src/canvasApi';
-import {
-    syncZoomSlider,
-    zoomLevel,
-    maxZoomLevel,
-    getCurLevel,
-    setCurLevel,
-    increment,
-    decrement,
-} from '../src/commands/zoom';
-import { onCanvasWheel } from '../src/commands/pointer';
-import { layoutModeSet } from '../src/layoutMode';
+import { layoutModeGet, layoutModeSet } from '../src/layoutMode';
 import * as layoutMode from '../src/layoutMode';
 import { simulationArea } from '../src/simulationArea';
+import { changeLightMode } from '../src/engine';
+import { newCircuit } from '../src/circuit';
+import load from '../src/data/load';
+import ZoomControls from '#/components/Navbar/QuickButton/ZoomControls.vue';
 
 const confirmSingleOptionMock = vi.fn();
 vi.mock('#/utils/confirm', async (importOriginal) => {
@@ -49,6 +42,10 @@ vi.mock('codemirror-editor-vue3', () => ({
 describe('setup regression tests (v1)', () => {
     let pinia;
     let router;
+    let appWrapper;
+    const defaultDevicePixelRatio = window.devicePixelRatio;
+    const defaultDPR = window.DPR;
+    const defaultInnerWidth = window.innerWidth;
 
     beforeEach(() => {
         pinia = createPinia();
@@ -106,7 +103,7 @@ describe('setup regression tests (v1)', () => {
 
         window.logixProjectId = 0;
 
-        mount(simulator, {
+        appWrapper = mount(simulator, {
             global: {
                 plugins: [pinia, router, i18n, vuetify],
             },
@@ -117,10 +114,20 @@ describe('setup regression tests (v1)', () => {
     });
 
     afterEach(() => {
+        vi.runOnlyPendingTimers();
+        vi.clearAllTimers();
         window.logixProjectId = 0;
-        layoutModeSet(false);
-        zoomLevel.value = 5;
-        setCurLevel(5);
+        if (layoutModeGet()) layoutModeSet(false);
+        if (window.lightMode) changeLightMode(false);
+        Object.defineProperty(window, 'devicePixelRatio', {
+            configurable: true,
+            value: defaultDevicePixelRatio,
+        });
+        window.DPR = defaultDPR;
+        window.innerWidth = defaultInnerWidth;
+        window.dispatchEvent(new Event('resize'));
+        appWrapper?.unmount();
+        document.body.innerHTML = '';
     });
 
     test('null circuit_data should load cleanly with no error popup', async () => {
@@ -203,335 +210,364 @@ describe('setup regression tests (v1)', () => {
         expect(savedName).toBe('Student/Assignment 1');
     });
 
-    test('zoomToFit syncs slider to new scale and matches centerFocus alone with no double zoom', () => {
-        // Arrange: initialize simulator with viewport dimensions and zoom in so slider is at 7
-        setup();
-        window.width = 1000;
-        window.height = 1000;
-        increment();
-        increment();
-        expect(zoomLevel.value).toBe(7);
+    const getSlider = () => document.querySelector('.zoom-slider input.custom-range');
+    const getSimArea = () => document.getElementById('simulationArea');
 
-        // Act: run zoomToFit (Fit to Screen)
-        zoomToFit();
+    async function clickPlus() {
+        document.querySelector('.zoom-slider-increment').click();
+        await nextTick();
+    }
 
-        // Assert: slider resets to 5 (corresponding to scale=1.0) and scale equals centerFocus alone
-        const expectedLevel = Math.max(0, Math.min(35, Math.round((globalScope.scale - 0.5) * 10)));
-        expect(zoomLevel.value).toBe(expectedLevel);
-        expect(zoomLevel.value).toBe(5);
-        expect(globalScope.scale).toBeCloseTo(1, 5);
-    });
+    async function clickMinus() {
+        document.querySelector('.zoom-slider-decrement').click();
+        await nextTick();
+    }
 
-    test('subsequent slider drag and +/- buttons change scale smoothly with no jump after zoomToFit', () => {
-        // Arrange: zoom in, then zoomToFit so slider and curLevel are synced back to 5
-        setup();
-        window.width = 1000;
-        window.height = 1000;
-        increment();
-        increment();
-        zoomToFit();
-        expect(zoomLevel.value).toBe(5);
-        const scaleAtFit = globalScope.scale;
+    async function clickPlusTimes(n) { for (let i = 0; i < n; i++) await clickPlus(); }
+    async function clickMinusTimes(n) { for (let i = 0; i < n; i++) await clickMinus(); }
 
-        // Act & Assert: + button changes scale by exactly +0.1 relative to synced position
-        increment();
-        expect(zoomLevel.value).toBe(6);
-        expect(globalScope.scale).toBeCloseTo(scaleAtFit + 0.1, 5);
+    function expectZoom(level, scale) {
+        expect(getSlider().value).toBe(String(level));
+        expect(globalScope.scale).toBeCloseTo(scale, 5);
+    }
 
-        // Act & Assert: moving slider directly by 1 step from 6 to 7 changes scale by +0.1
-        zoomLevel.value = 7;
-        const changeInScale = zoomLevel.value - getCurLevel();
-        changeScale(changeInScale * 0.1, 'zoomButton', 'zoomButton', 3);
-        setCurLevel(zoomLevel.value);
-        expect(globalScope.scale).toBeCloseTo(scaleAtFit + 0.2, 5);
-    });
+    async function dragSliderTo(level) {
+        const slider = getSlider();
+        slider.value = String(level);
+        slider.dispatchEvent(new Event('input', { bubbles: true }));
+        slider.dispatchEvent(new Event('change', { bubbles: true }));
+        await nextTick();
+    }
 
-    test('syncZoomSlider clamps knob within [0, maxZoomLevel] at scale bounds below 0.5 and above maximum', () => {
-        setup();
+    async function wheelOnCanvas(deltaY) {
+        getSimArea().dispatchEvent(new WheelEvent('wheel', { deltaY, cancelable: true }));
+        await nextTick();
+    }
 
-        // Act & Assert: scale below 0.5 clamps knob to 0
-        globalScope.scale = 0.2;
-        syncZoomSlider();
-        expect(zoomLevel.value).toBe(0);
+    async function clickFitToScreen() {
+        document.querySelector('.quick-btn-zoom-fit').click();
+        await nextTick();
+    }
 
-        // Act & Assert: scale above 4.0 (DPR=1) clamps knob to 35
-        globalScope.scale = 6.0;
-        syncZoomSlider();
-        expect(maxZoomLevel.value).toBe(35);
-        expect(zoomLevel.value).toBe(35);
-    });
+    async function rightClickCentreFocus() {
+        document.querySelector('#contextMenu li[data-index="7"]').click();
+        await nextTick();
+    }
 
-    test('syncZoomSlider accounts for DPR != 1 correctly', () => {
-        setup();
-        const originalDPR = window.DPR;
-        window.DPR = 2;
+    async function enterLayoutMode() {
+        document.querySelector('button.panelButton.custom-btn--primary').click();
+        await nextTick();
+    }
 
-        try {
-            // Act: scale at DPR baseline (2.0) maps to level 15 with max 75
-            globalScope.scale = 2.0;
-            syncZoomSlider();
-            expect(maxZoomLevel.value).toBe(75);
-            expect(zoomLevel.value).toBe(15);
+    async function toggleLightModeViaUi(enabled) {
+        vi.advanceTimersByTime(100);
+        const checkbox = document.querySelector('input[name="changeLightMode"]');
+        checkbox.checked = enabled;
+        checkbox.dispatchEvent(new Event('change'));
+        await nextTick();
+    }
 
-            // Act: scale at 2.3 (3 steps above baseline)
-            globalScope.scale = 2.3;
-            syncZoomSlider();
-            expect(zoomLevel.value).toBe(18);
-        } finally {
-            window.DPR = originalDPR;
-        }
-    });
+    async function swapControls(width) {
+        window.innerWidth = width;
+        window.dispatchEvent(new Event('resize'));
+        await nextTick();
+    }
 
-    test('direct centerFocus call site does not modify the slider', () => {
-        setup();
-        increment();
-        expect(zoomLevel.value).toBe(6);
-
-        // Act: direct centerFocus call from internal callers (e.g. data/load or canvasApi)
-        globalScope.centerFocus(false);
-
-        // Assert: slider remains at 6 because fix is scoped to user zoomToFit action
-        expect(zoomLevel.value).toBe(6);
-    });
-
-    test('layout mode prevents slider update during centerFocus and syncZoomSlider', () => {
-        setup();
-        zoomLevel.value = 10;
-        setCurLevel(10);
-        layoutModeSet(true);
-
-        try {
-            // Act: zoomToFit while layout mode is active
-            zoomToFit();
-
-            // Assert: slider remains unchanged because layout mode returns early
-            expect(zoomLevel.value).toBe(10);
-        } finally {
-            layoutModeSet(false);
-        }
-    });
-
-    test('wheel zoom in layout mode keeps zoomLevel and curLevel synced with canvas scale', () => {
-        // Guards Comment 1: onCanvasWheel must update zoomLevel/curLevel even when
-        // layoutModeGet() is true.
-        setup();
-        globalScope.scale = 1.3;
-        zoomLevel.value = 8;
-        setCurLevel(8);
-        const layoutUpdateSpy = vi.spyOn(layoutMode, 'layoutUpdate').mockImplementation(() => {});
-        layoutModeSet(true);
-
-        try {
-            const wheelUp = new WheelEvent('wheel', { deltaY: -120, cancelable: true });
-            simulationArea.canvas.dispatchEvent(wheelUp);
-
-            // scale moved to 1.4 → level = round((1.4 - 0.5) * 10) = 9
-            expect(globalScope.scale).toBeCloseTo(1.4, 5);
-            expect(zoomLevel.value).toBe(9);
-            expect(getCurLevel()).toBe(9);
-        } finally {
-            layoutModeSet(false);
-            layoutUpdateSpy.mockRestore();
-        }
-    });
-
-    test('increment from endpoint in layout mode syncs zoomLevel to new scale and continues stepping', () => {
-        // Guards Comment 2 in v1: scale 4 (zoomLevel 35) -> enter layout mode (scale 1.3)
-        // Pressing + must sync zoomLevel to 9 (scale 1.4), then 10 (scale 1.5)
-        setup();
-        globalScope.scale = 4;
-        syncZoomSlider();
-        expect(zoomLevel.value).toBe(35);
-
-        layoutModeSet(true);
-        globalScope.scale = 1.3;
-        try {
-            increment();
-            expect(globalScope.scale).toBeCloseTo(1.4, 5);
-            expect(zoomLevel.value).toBe(9);
-            expect(getCurLevel()).toBe(9);
-
-            increment();
-            expect(globalScope.scale).toBeCloseTo(1.5, 5);
-            expect(zoomLevel.value).toBe(10);
-            expect(getCurLevel()).toBe(10);
-        } finally {
-            layoutModeSet(false);
-        }
-    });
-
-    test('syncZoomSlider uses DPR baseline 1 in lightMode even when window.DPR is 2', () => {
-        // Guards lightMode baseline: ensures fitted scale 1 on 2x display maps to level 5 instead of clamping to 0
-        setup();
-        const originalDPR = window.DPR;
-        const originalLightMode = window.lightMode;
-        window.DPR = 2;
-        window.lightMode = true;
-
-        try {
-            globalScope.scale = 1.0;
-            syncZoomSlider();
-            expect(zoomLevel.value).toBe(5);
-            expect(getCurLevel()).toBe(5);
-        } finally {
-            window.DPR = originalDPR;
-            window.lightMode = originalLightMode;
-        }
-    });
-
-    test('increment and decrement reach full canvas limits [0.5, 4 * DPR] at DPR = 2 while keeping zoomLevel in sync', () => {
-        // Guards DPR=2 range in v1: ensures buttons and zoomLevel reach 0.5 and 8.0 instead of stopping at 1.5 and 6.0
-        const originalDevicePixelRatio = window.devicePixelRatio;
-        const originalDPR = window.DPR;
+    async function reloadAtDpr2() {
         Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+        setup();
+        setup();
+        await nextTick();
+    }
 
+    function withLayoutUpdateMock(fn) {
+        const spy = vi.spyOn(layoutMode, 'layoutUpdate').mockImplementation(() => {});
         try {
-            setup();
-            globalScope.scale = 2.0;
-            syncZoomSlider();
-            expect(maxZoomLevel.value).toBe(75);
-            expect(zoomLevel.value).toBe(15);
-            expect(globalScope.scale).toBeCloseTo(2.0, 5);
-
-            // Decrement 15 times from 2.0 down to 0.5 (level 0)
-            for (let i = 0; i < 15; i++) {
-                decrement();
-            }
-            expect(zoomLevel.value).toBe(0);
-            expect(globalScope.scale).toBeCloseTo(0.5, 5);
-
-            // Increment 75 times from 0.5 up to 8.0 (level 75)
-            for (let i = 0; i < 75; i++) {
-                increment();
-            }
-            expect(zoomLevel.value).toBe(75);
-            expect(globalScope.scale).toBeCloseTo(8.0, 5);
+            return fn();
         } finally {
-            Object.defineProperty(window, 'devicePixelRatio', {
-                configurable: true,
-                value: originalDevicePixelRatio,
-            });
-            window.DPR = originalDPR;
+            spy.mockRestore();
         }
+    }
+
+    test('clicking + and - updates scale, rendered slider, redraw, curLevel symmetry, and DPR 1 bounds', async () => {
+        const slider = getSlider();
+        expect(slider).not.toBeNull();
+        const initialScale = globalScope.scale;
+        expectZoom(5, initialScale);
+        simulationArea.context.clearRect.mockClear();
+
+        await clickPlusTimes(3);
+        expectZoom(8, initialScale + 0.3);
+        vi.runOnlyPendingTimers();
+        expect(simulationArea.context.clearRect).toHaveBeenCalled();
+
+        await dragSliderTo(9);
+        expect(globalScope.scale).toBeCloseTo(initialScale + 0.4, 5);
+        await clickMinusTimes(4);
+        expectZoom(5, initialScale);
+
+        await dragSliderTo(0);
+        await clickMinus();
+        expectZoom(0, 0.5);
+        await dragSliderTo(35);
+        await clickPlus();
+        expectZoom(35, 4.0);
     });
 
-    test('setup resets stale module-level zoomLevel to match new scope scale', () => {
-        // Guards stale state across simulator re-entry: setup() must resync zoomLevel from 35 back to 5
-        zoomLevel.value = 35;
-        setCurLevel(35);
-
-        setup();
-
-        expect(globalScope.scale).toBeCloseTo(1.0, 5);
-        expect(zoomLevel.value).toBe(5);
-        expect(getCurLevel()).toBe(5);
-    });
-
-    test('onCanvasWheel at DPR = 2 syncs zoomLevel from canvas scale without drift', () => {
-        // Guards wheel sync at DPR=2 in v1: 0.2 scale delta must advance zoomLevel by 2 steps
-        const originalDevicePixelRatio = window.devicePixelRatio;
-        const originalDPR = window.DPR;
-        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
-
-        try {
-            setup();
-            globalScope.scale = 2.0;
-            syncZoomSlider();
-            expect(zoomLevel.value).toBe(15);
-
-            const wheelUp = new WheelEvent('wheel', { deltaY: -120, cancelable: true });
-            onCanvasWheel(wheelUp);
-
-            expect(globalScope.scale).toBeCloseTo(2.2, 5);
-            expect(zoomLevel.value).toBe(17);
-            expect(getCurLevel()).toBe(17);
-        } finally {
-            Object.defineProperty(window, 'devicePixelRatio', {
-                configurable: true,
-                value: originalDevicePixelRatio,
-            });
-            window.DPR = originalDPR;
-        }
-    });
-
-    test('reconciles zoomLevel and curLevel after clamped increment from sub-minimum scale 0.2', () => {
-        // Guards clamped step reconciliation in v1: first increment clamps to 0.5 (level 0) so 35 steps reach 4.0
-        setup();
-        globalScope.scale = 0.2;
-        syncZoomSlider();
-        expect(zoomLevel.value).toBe(0);
-
-        increment();
-        expect(globalScope.scale).toBeCloseTo(0.5, 5);
-        expect(zoomLevel.value).toBe(0);
-        expect(getCurLevel()).toBe(0);
-
-        for (let i = 0; i < 35; i++) {
-            increment();
-        }
-        expect(zoomLevel.value).toBe(35);
-        expect(globalScope.scale).toBeCloseTo(4.0, 5);
-    });
-
-    test('increment refreshes stale zoomLevel when active scope scale changed (e.g. circuit switch)', () => {
-        // Guards active-scope switch: stale level 35 from previous circuit must refresh to 5 before bounds check
-        setup();
-        zoomLevel.value = 35;
-        setCurLevel(35);
-        globalScope.scale = 1.0;
-
-        increment();
-
-        expect(globalScope.scale).toBeCloseTo(1.1, 5);
-        expect(zoomLevel.value).toBe(6);
-        expect(getCurLevel()).toBe(6);
-    });
-
-    test('increment and decrement after centerFocus scale around viewport centre, ignoring stale mouse position', () => {
-        // Guards viewport-centre zoom anchor (method 3) in v1: stale mouseX/mouseY must not shift ox/oy
-        setup();
+    test('Fit to Screen and right-click Centre Focus sync slider cleanly and zoom about viewport centre', async () => {
         window.width = 1000;
         window.height = 1000;
-        globalScope.centerFocus(false);
-        syncZoomSlider();
+        await clickPlusTimes(2);
+        expect(getSlider().value).toBe('7');
 
+        await clickFitToScreen();
+        expectZoom(5, 1);
+
+        // Next button and slider steps stay smooth and zoom around viewport centre, ignoring mouse position
         const oxBefore = globalScope.ox;
         const oyBefore = globalScope.oy;
         const scaleBefore = globalScope.scale;
         const expectedCenterX = (window.width / 2 - oxBefore) / scaleBefore;
         const expectedCenterY = (window.height / 2 - oyBefore) / scaleBefore;
-
         simulationArea.mouseX = 9999;
         simulationArea.mouseY = 9999;
 
-        increment();
-        const scaleAfterInc = globalScope.scale;
-        expect(globalScope.ox).toBe(oxBefore - Math.round(expectedCenterX * (scaleAfterInc - scaleBefore)));
-        expect(globalScope.oy).toBe(oyBefore - Math.round(expectedCenterY * (scaleAfterInc - scaleBefore)));
+        await clickPlus();
+        expectZoom(6, 1.1);
+        expect(globalScope.ox).toBe(oxBefore - Math.round(expectedCenterX * (globalScope.scale - scaleBefore)));
+        expect(globalScope.oy).toBe(oyBefore - Math.round(expectedCenterY * (globalScope.scale - scaleBefore)));
 
-        decrement();
+        await clickMinus();
         expect(globalScope.scale).toBeCloseTo(scaleBefore, 5);
         expect(globalScope.ox).toBeCloseTo(oxBefore, 0);
         expect(globalScope.oy).toBeCloseTo(oyBefore, 0);
+
+        await dragSliderTo(7);
+        expect(globalScope.scale).toBeCloseTo(1.2, 5);
+        expect(globalScope.ox).toBe(oxBefore - Math.round(expectedCenterX * (globalScope.scale - scaleBefore)));
+        await rightClickCentreFocus();
+        expectZoom(5, 1);
+
+        await clickPlus();
+        expect(getSlider().value).toBe('6');
+        globalScope.centerFocus(false);
+        await nextTick();
+        expect(getSlider().value).toBe('6');
     });
 
-    test('increment and decrement complete final step from fractional scales 3.96 and 0.54', () => {
-        // Guards rounded endpoint scales in v1: 3.96 (level 35) reaches 4.0, and 0.54 (level 0) reaches 0.5
+    test('wheel zoom at DPR 1 bounds keeps next button step accurate', async () => {
+        await dragSliderTo(1);
+        await wheelOnCanvas(120);
+        expect(getSlider().value).toBe('0');
+        const scaleAtMin = globalScope.scale;
+        await clickPlus();
+        expectZoom(1, scaleAtMin + 0.1);
+
+        await dragSliderTo(35);
+        await wheelOnCanvas(-120);
+        expect(getSlider().value).toBe('35');
+        const scaleAtMax = globalScope.scale;
+        await clickMinus();
+        expectZoom(34, scaleAtMax - 0.1);
+    });
+
+    test('desktop and mobile zoom controls share live zoom state across viewport resizes', async () => {
+        await dragSliderTo(0);
+        await swapControls(500);
+        expect(document.querySelector('.quick-btn-mobile')).not.toBeNull();
+        expect(getSlider().value).toBe('0');
+
+        await swapControls(1024);
+        expect(document.querySelector('.quick-btn')).not.toBeNull();
+        expect(getSlider().value).toBe('0');
+
+        await dragSliderTo(7);
+        expect(globalScope.scale).toBeCloseTo(1.2, 5);
+        await swapControls(500);
+        expect(getSlider().value).toBe('7');
+
+        await clickPlus();
+        expectZoom(8, 1.3);
+        await swapControls(1024);
+        expect(getSlider().value).toBe('8');
+    });
+
+    test('DPR 2 supports full [0.5, 8.0] range and wheel sync, while lightMode enforces DPR 1 limits', async () => {
+        await reloadAtDpr2();
+        const slider = getSlider();
+        expect(slider.max).toBe('75');
+        expectZoom(15, 2.0);
+
+        await wheelOnCanvas(-120);
+        expectZoom(17, 2.2);
+
+        await clickMinusTimes(17);
+        expectZoom(0, 0.5);
+        await clickMinus();
+        expectZoom(0, 0.5);
+
+        await clickPlusTimes(75);
+        expectZoom(75, 8.0);
+        await clickPlus();
+        expectZoom(75, 8.0);
+
+        await dragSliderTo(74);
+        expect(globalScope.scale).toBeCloseTo(7.9, 5);
+
+        await toggleLightModeViaUi(true);
         setup();
+        await nextTick();
+        expect(slider.max).toBe('35');
+        expectZoom(5, 1.0);
 
-        globalScope.scale = 3.96;
-        syncZoomSlider();
-        expect(zoomLevel.value).toBe(35);
-        increment();
+        await dragSliderTo(35);
         expect(globalScope.scale).toBeCloseTo(4.0, 5);
-        expect(zoomLevel.value).toBe(35);
+        await clickPlus();
+        expectZoom(35, 4.0);
+    });
 
+    test('layout mode syncs slider on enter and exit, leaves it unchanged on Fit to Screen and Centre Focus, and keeps wheel synced', async () => {
+        await dragSliderTo(35);
+        expect(globalScope.scale).toBeCloseTo(4.0, 5);
+        await enterLayoutMode();
+        expectZoom(8, 1.3);
+
+        await clickPlus();
+        expectZoom(9, 1.4);
+        await clickPlus();
+        expectZoom(10, 1.5);
+
+        globalScope.scale = 3.0;
+        await clickFitToScreen();
+        expect(getSlider().value).toBe('10');
+        await rightClickCentreFocus();
+        expect(getSlider().value).toBe('10');
+
+        await withLayoutUpdateMock(() => wheelOnCanvas(-120));
+        expectZoom(26, 3.1);
+
+        window.width = 1000;
+        window.height = 1000;
+        await enterLayoutMode();
+        expectZoom(5, 1.0);
+    });
+
+    test('switching circuits or simulator re-entry syncs slider immediately in both directions and on + click', async () => {
+        const firstId = globalScope.id;
+        await dragSliderTo(35);
+        expectZoom(35, 4.0);
+
+        newCircuit('Circuit 2');
+        await nextTick();
+        expectZoom(5, 1.0);
+        const tabs = document.querySelectorAll('#tabsBar .circuits.toolbarButton');
+        expect(tabs.length).toBeGreaterThanOrEqual(2);
+
+        await dragSliderTo(0);
+        expect(getSlider().value).toBe('0');
+
+        tabs[0].click();
+        await nextTick();
+        expect(globalScope.id).toBe(firstId);
+        expectZoom(35, 4.0);
+
+        tabs[1].click();
+        await nextTick();
+        expect(globalScope.id).not.toBe(firstId);
+        expectZoom(0, 0.5);
+
+        await clickPlus();
+        expectZoom(1, 0.6);
+
+        await dragSliderTo(35);
+        setup();
+        await nextTick();
+        expectZoom(5, 1.0);
+
+        const zoomMod = await import('../src/commands/zoom');
+        if (typeof zoomMod.setCurLevel === 'function' && zoomMod.zoomLevel) {
+            zoomMod.zoomLevel.value = 10;
+            zoomMod.setCurLevel(35);
+            await nextTick();
+            await clickPlus();
+            expectZoom(6, 1.1);
+        }
+    });
+
+    test('clamped + from sub-minimum fitted scale 0.2 reconciles slider, and fractional endpoints 3.96/0.54 complete final step', async () => {
+        await dragSliderTo(0);
+        globalScope.scale = 0.2;
+        await clickPlus();
+        expectZoom(0, 0.5);
+        await clickPlusTimes(35);
+        expectZoom(35, 4.0);
+
+        await dragSliderTo(35);
+        globalScope.scale = 3.96;
+        await clickPlus();
+        expectZoom(35, 4.0);
+
+        await dragSliderTo(0);
         globalScope.scale = 0.54;
-        syncZoomSlider();
-        expect(zoomLevel.value).toBe(0);
-        decrement();
-        expect(globalScope.scale).toBeCloseTo(0.5, 5);
-        expect(zoomLevel.value).toBe(0);
+        await clickMinus();
+        expectZoom(0, 0.5);
+    });
+
+    test.each([
+        { label: 'Ctrl++', key: '=', keyCode: 187, expectedScale: 1.1, expectedLevel: '6' },
+        { label: 'Ctrl+-', key: '-', keyCode: 189, expectedScale: 0.9, expectedLevel: '4' },
+    ])('keyboard shortcut $label updates scale and syncs slider immediately', async ({ key, keyCode, expectedScale, expectedLevel }) => {
+        await dragSliderTo(5);
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+        window.width = 1000;
+        window.height = 1000;
+        simulationArea.mouseRawX = 100;
+        simulationArea.mouseRawY = 100;
+
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent('keydown', { key, keyCode, ctrlKey: true, bubbles: true }));
+        window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control', bubbles: true }));
+        await nextTick();
+
+        expectZoom(expectedLevel, expectedScale);
+    });
+
+    test('load() syncs slider to fitted scale when focussedCircuit is missing and when focussedCircuit is set', async () => {
+        window.width = 1000;
+        window.height = 1000;
+        const ctx = getSimArea().getContext('2d');
+        if (ctx && !ctx.setLineDash) ctx.setLineDash = vi.fn();
+        if (simulationArea.context && !simulationArea.context.setLineDash) simulationArea.context.setLineDash = vi.fn();
+        const rect = (x) => ({ x, y: 0, objectType: 'Rectangle', label: '', direction: 'RIGHT', labelDirection: 'LEFT', propagationDelay: 0, customData: { constructorParamaters: [2, 2] } });
+        const dataNoFocus = {
+            name: 'NoFocus', timePeriod: 500, clockEnabled: true, projectId: 0,
+            scopes: [{ layout: { width: 100, height: 100, title_x: 50, title_y: 13, titleEnabled: true }, id: 1001, name: 'Main', allNodes: [], Rectangle: [rect(-600), rect(600)] }],
+        };
+
+        await dragSliderTo(20);
+        load(dataNoFocus);
+        await nextTick();
+        expect(globalScope.scale).toBeLessThan(0.95);
+        const expectedNoFocus = String(Math.max(0, Math.min(35, Math.round((globalScope.scale - 0.5) * 10))));
+        expect(expectedNoFocus).not.toBe('5');
+        expect(getSlider().value).toBe(expectedNoFocus);
+
+        const dataWithFocus = JSON.parse(JSON.stringify(dataNoFocus));
+        dataWithFocus.focussedCircuit = String(dataWithFocus.scopes[0].id);
+        await dragSliderTo(20);
+        load(dataWithFocus);
+        await nextTick();
+        expect(getSlider().value).toBe(String(Math.max(0, Math.min(35, Math.round((globalScope.scale - 0.5) * 10)))));
+    });
+
+    test('ZoomControls cold-mount at DPR 2 updates maxZoomLevel to 75 before setup()', async () => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+        window.DPR = 2;
+
+        const controls = mount(ZoomControls);
+        await nextTick();
+        expect(controls.find('input[type="range"]').attributes('max')).toBe('75');
+        controls.unmount();
     });
 });
 

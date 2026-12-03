@@ -4,6 +4,7 @@ import undo from "#/simulator/src/data/undo";
 import redo from "#/simulator/src/data/redo";
 import { fullView } from "#/simulator/src/ux";
 import { ZoomIn, ZoomOut, syncZoomSlider, syncSliderFromScale } from "#/simulator/src/listeners";
+export { syncSliderFromScale };
 import { changeScale } from "#/simulator/src/canvasApi";
 import { gridUpdateSet, scheduleUpdate, updateCanvasSet } from "#/simulator/src/engine";
 

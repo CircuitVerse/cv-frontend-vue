@@ -458,6 +458,7 @@ export default function startListeners() {
                     ) {
                         e.preventDefault()
                         ZoomIn()
+                        syncSliderFromScale()
                     }
                     // zoom out (-)
                     if (
@@ -467,6 +468,7 @@ export default function startListeners() {
                     ) {
                         e.preventDefault()
                         ZoomOut()
+                        syncSliderFromScale()
                     }
 
                     // Fit view to selection (F)
@@ -480,6 +482,7 @@ export default function startListeners() {
                     ) {
                         e.preventDefault()
                         fitToSelection(getSelectedElements())
+                        syncSliderFromScale()
                         updateCanvasSet(true)
                         gridUpdateSet(true)
                         scheduleUpdate(1)
@@ -810,13 +813,15 @@ export function syncSliderFromScale() {
     const maxLevel = Math.max(0, Math.round((4 * dpr - 0.5) * 10));
     slider.min = '0';
     slider.max = String(maxLevel);
+    const scale = typeof globalScope !== 'undefined' && globalScope ? globalScope.scale : dpr;
     const computedLevel = Math.max(
         0,
-        Math.min(maxLevel, Math.round((globalScope.scale - 0.5) * 10))
+        Math.min(maxLevel, Math.round((scale - 0.5) * 10))
     );
     slider.value = computedLevel;
     curLevel = computedLevel;
 }
+window.syncSliderFromScale = syncSliderFromScale;
 
 /**
  * Synchronizes the zoom slider UI and internal level with current canvas scale

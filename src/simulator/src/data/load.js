@@ -1,4 +1,5 @@
 import { resetScopeList, newCircuit, switchCircuit } from '../circuit'
+import { syncSliderFromScale } from '../listeners'
 import { setProjectName } from './save'
 import {
     scheduleUpdate,
@@ -289,6 +290,7 @@ export default function load(data) {
 
     // Switch to last focussedCircuit
     if (data.focussedCircuit) switchCircuit(String(data.focussedCircuit))
+    syncSliderFromScale()
     if (!embed) syncTestbenchWithScope(globalScope)
 
     updateSimulationSet(true)

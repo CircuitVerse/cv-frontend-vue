@@ -47,6 +47,7 @@ export function syncLevelFromScale(): void {
   zoomLevel.value = computedLevel;
   curLevel = computedLevel;
 }
+(window as Window & { syncLevelFromScale?: () => void }).syncLevelFromScale = syncLevelFromScale;
 
 export function increment(): void {
   syncLevelFromScale();
