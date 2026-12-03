@@ -29,7 +29,7 @@ import {
 } from "../../../simulator/src/commands/zoom";
 
 const onSliderChange = () => {
-  const delta = Math.round((0.5 + zoomLevel.value * 0.1 - globalScope.scale) * 10) / 10;
+  const delta = 0.5 + zoomLevel.value * 0.1 - globalScope.scale;
   updateCanvasSet(true);
   changeScale(delta, "zoomButton", "zoomButton", 3);
   gridUpdateSet(true);

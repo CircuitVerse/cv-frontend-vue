@@ -849,7 +849,7 @@ function zoomSliderListeners() {
     }
     curLevel = slider ? Number(slider.value) : defaultLevel;
     $(document).on('input change', '#customRange1', function (e) {
-        const delta = Math.round((0.5 + Number($(this).val()) * 0.1 - globalScope.scale) * 10) / 10;
+        const delta = 0.5 + Number($(this).val()) * 0.1 - globalScope.scale;
         updateCanvasSet(true);
         changeScale(delta, 'zoomButton', 'zoomButton', 3)
         gridUpdateSet(true);
