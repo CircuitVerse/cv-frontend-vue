@@ -66,8 +66,9 @@ export const checkUpdate = (): void => {
 };
 
 const syncKeys = (userK: KeyMap, defaultK: KeyMap): boolean => {
-  const hasAddedOrUpdated = addMissingKeys(userK, defaultK);
+  // Remove obsolete shortcuts first to avoid conflicts with new defaults
   const hasRemoved = removeObsoleteKeys(userK, defaultK);
+  const hasAddedOrUpdated = addMissingKeys(userK, defaultK);
 
   return hasAddedOrUpdated || hasRemoved;
 };

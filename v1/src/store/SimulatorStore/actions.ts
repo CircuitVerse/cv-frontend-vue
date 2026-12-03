@@ -1,30 +1,37 @@
 import { defineStore } from "pinia";
 import { useState } from "./state";
 
+let messageIdCounter = 0;
+
 export const useActions = defineStore("simulatorStore.actions", () => {
   const state = useState();
 
   function showTitle(): void {}
 
   function showMessage(message: string, type: "error" | "success", duration?: number) {
+    const id = ++messageIdCounter;
+    const entry = { id, message, type };
+
     if (type === "error") {
-      state.errorMessages.push(message);
+      state.errorMessages.push(entry);
     } else {
-      state.successMessages.push(message);
+      state.successMessages.push(entry);
     }
 
     const timeout = duration ?? (type === "error" ? 1500 : 2500);
     setTimeout(() => {
       if (type === "error") {
-        state.errorMessages.shift();
+        const idx = state.errorMessages.findIndex((e) => e.id === id);
+        if (idx >= 0) state.errorMessages.splice(idx, 1);
       } else {
-        state.successMessages.shift();
+        const idx = state.successMessages.findIndex((e) => e.id === id);
+        if (idx >= 0) state.successMessages.splice(idx, 1);
       }
     }, timeout);
   }
 
   // Note you are free to define as many internal functions as you want.
-  // You only expose the functions that are returned.
+  // You only expose the functions that you want.
   return {
     showTitle,
     showMessage,

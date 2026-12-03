@@ -769,7 +769,15 @@ describe("Partial Beautify Circuit", () => {
     expect(wireNodes.length).toBeGreaterThan(0);
 
     simulationArea.multipleObjectSelections = [andG, orG, ...wireNodes, label];
+    // Assert that partial layout completed successfully (not just promise resolution).
+    // triggerPartialBeautifyCircuit catches layout errors and returns undefined after attempting restoration.
+    // This assertion ensures the test rejects a caught error followed by restoration.
     await expect(logixFunction.beautifyCircuit()).resolves.toBeUndefined();
+    // Verify we're still on the same scope and layout actually changed
+    expect(globalScope.id).toBe(scope.id);
+    // Verify selected components moved (layout actually ran)
+    expect(andG.x).not.toBe(40);
+    expect(orG.x).not.toBe(160);
 
     assertNoSelectionOverlaps([andG, orG], [inA, inB, out]);
     assertAllWiresValidAndOrthogonal(scope);

@@ -355,17 +355,58 @@ function makeSpaceForSelection(
     return; // Space already exists — keep surrounding circuit untouched.
   }
 
-  const shiftForPoint = (x: number, y: number): { dx: number; dy: number } => ({
-    dx: x < splitX ? -dxLeft : dxRight,
-    dy: y < splitY ? -dyUp : dyDown,
-  });
+  // For components that fell in the min-penetration branch, apply their own push direction
+  // rather than a global half-plane shift. Store per-component displacement.
+  const perComponentShift = new Map<CVComponent, { dx: number; dy: number }>();
 
-  // Shift unselected components.
   for (const comp of unselectedComponents) {
-    const { dx, dy } = shiftForPoint(comp.x, comp.y);
+    const uBox = getComponentBox(comp);
+    if (!boxesOverlap(uBox, targetBox)) continue;
+
+    // Re-evaluate push direction for this specific component
+    const pushLeft = uBox.maxX - targetBox.minX;
+    const pushRight = targetBox.maxX - uBox.minX;
+    const pushUp = uBox.maxY - targetBox.minY;
+    const pushDown = targetBox.maxY - uBox.minY;
+
+    let dx = 0;
+    let dy = 0;
+
+    if (uBox.maxX <= selectedOldBox.minX + GRID) {
+      dx = -ceilGrid(pushLeft);
+    } else if (uBox.minX >= selectedOldBox.maxX - GRID) {
+      dx = ceilGrid(pushRight);
+    } else if (uBox.maxY <= selectedOldBox.minY + GRID) {
+      dy = -ceilGrid(pushUp);
+    } else if (uBox.minY >= selectedOldBox.maxY - GRID) {
+      dy = ceilGrid(pushDown);
+    } else {
+      // Inside original bounds: use the min-penetration direction chosen earlier
+      const candidates = [
+        { dir: "L" as const, cost: Math.max(0, pushLeft), dx: -ceilGrid(pushLeft), dy: 0 },
+        { dir: "R" as const, cost: Math.max(0, pushRight), dx: ceilGrid(pushRight), dy: 0 },
+        { dir: "U" as const, cost: Math.max(0, pushUp), dx: 0, dy: -ceilGrid(pushUp) },
+        { dir: "D" as const, cost: Math.max(0, pushDown), dx: 0, dy: ceilGrid(pushDown) },
+      ].sort((a, b) => a.cost - b.cost);
+      dx = candidates[0].dx;
+      dy = candidates[0].dy;
+    }
+
     if (dx !== 0 || dy !== 0) {
-      comp.x += dx;
-      comp.y += dy;
+      perComponentShift.set(comp, { dx, dy });
+    }
+  }
+
+  if (perComponentShift.size === 0) {
+    return; // No components to shift
+  }
+
+  // Shift unselected components using their own displacement
+  for (const comp of unselectedComponents) {
+    const shift = perComponentShift.get(comp);
+    if (shift) {
+      comp.x += shift.dx;
+      comp.y += shift.dy;
       comp.update?.();
     }
   }
@@ -746,9 +787,19 @@ function routeBoundaryNet(
         touchedNodes.add(bend);
       }
       chain.push(bend);
+      // Add waypoint as potential join point for later fan-out branches
       goalCells.set(cellIndex(ctx, Math.round(pt.x / GRID), Math.round(pt.y / GRID)), bend);
     }
-    chain.push(route.reachedNode);
+
+    // Check if reachedNode is already part of an existing trunk (allows later fan-out to join straight trunks)
+    const reachedCell = cellIndex(ctx, Math.round(route.reachedNode.absX() / GRID), Math.round(route.reachedNode.absY() / GRID));
+    const existingTrunkNode = goalCells.get(reachedCell);
+    if (existingTrunkNode && existingTrunkNode !== route.reachedNode) {
+      // Join existing trunk instead of creating parallel wire
+      chain.push(existingTrunkNode);
+    } else {
+      chain.push(route.reachedNode);
+    }
 
     for (let i = 1; i < chain.length; i++) {
       const a = chain[i - 1];
@@ -961,6 +1012,11 @@ export async function partialBeautifyCircuit(
     const pos = elkLayout[comp.id] as CanonicalComponentPosition | undefined;
     if (!inst || !pos) continue;
 
+    // Keep locked components at their original positions
+    if (inst.isPositionLocked) {
+      continue;
+    }
+
     inst.x = pos.x + offset.x;
     inst.y = pos.y + offset.y;
     inst.update?.();
@@ -1015,6 +1071,18 @@ export async function partialBeautifyCircuit(
     const portNodes = net.connections
       .map((conn) => resolvePortNode(conn, instanceMap))
       .filter((n): n is Node => n !== null);
+
+    // Preserve wires with only one component port (stubs ending at intermediate nodes).
+    // Find intermediate nodes connected to the selected component ports and preserve their routing.
+    const stubIntermediates = new Map<Node, Node>(); // stubNode -> connectedPort
+    for (const portNode of portNodes) {
+      for (const conn of portNode.connections ?? []) {
+        if (conn.type === 2 && !conn.deleted) {
+          // This is a stub ending at an intermediate node
+          stubIntermediates.set(conn, portNode);
+        }
+      }
+
     const netNodeMap = new Map<string, Node>();
     for (let i = 1; i < portNodes.length; i++) {
       connectOrthogonal(
@@ -1026,27 +1094,36 @@ export async function partialBeautifyCircuit(
         touchedNodes,
       );
     }
+
+    // Reconnect preserved stub intermediates to their moved component ports
+    for (const [stubNode, portNode] of stubIntermediates) {
+      if (!stubNode.deleted && !portNode.deleted) {
+        connectOrthogonal(scope, portNode, stubNode, net.bitWidth, netNodeMap, touchedNodes);
+      }
+    }
   }
 
   // ── 10. Route boundary nets via obstacle-aware orthogonal Grid A* ────────
-  const allAnchors: Node[] = [];
-  const allTargets: Node[] = [];
-  for (const { net, anchors, selectedPorts } of boundaryInfos) {
-    allAnchors.push(...anchors);
-    const perimeter = perimeterNodeByNet.get(net.id);
-    if (perimeter) allTargets.push(perimeter);
-    else allTargets.push(...selectedPorts);
-  }
+  // Skip boundary grid setup and routing when there are no boundary nets.
+  if (boundaryInfos.length > 0) {
+    const allAnchors: Node[] = [];
+    const allTargets: Node[] = [];
+    for (const { net, anchors, selectedPorts } of boundaryInfos) {
+      allAnchors.push(...anchors);
+      const perimeter = perimeterNodeByNet.get(net.id);
+      if (perimeter) allTargets.push(perimeter);
+      else allTargets.push(...selectedPorts);
+    }
 
-  const routerCtx = buildGridRouterContext(
-    scope,
-    newSelectionBox,
-    unselectedComponents,
-    allAnchors,
-    allTargets,
-  );
+    const routerCtx = buildGridRouterContext(
+      scope,
+      newSelectionBox,
+      unselectedComponents,
+      allAnchors,
+      allTargets,
+    );
 
-  for (const { net, anchors, selectedPorts } of boundaryInfos) {
+    for (const { net, anchors, selectedPorts } of boundaryInfos) {
     const perimeter = perimeterNodeByNet.get(net.id);
 
     // If ELK returned no intermediate routing (e.g. unit-test FakeELK), ensure multiple selected ports connect.
@@ -1066,6 +1143,7 @@ export async function partialBeautifyCircuit(
 
     const targets = perimeter ? [perimeter] : selectedPorts;
     routeBoundaryNet(scope, routerCtx, anchors, targets, net.bitWidth, touchedNodes);
+  }
   }
 
   // ── 11. Scoped collinear merge (touched/new nodes only) ──────────────────
