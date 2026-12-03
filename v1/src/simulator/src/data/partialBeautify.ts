@@ -1,5 +1,6 @@
 import Node from "../node";
 import type Scope from "../circuit";
+import { annotationList } from "../metadata";
 import { simulationArea } from "../simulationArea";
 import type {
   CanonicalComponent,
@@ -8,8 +9,13 @@ import type {
   CanonicalComponentPosition,
   IntermediateNet,
 } from "../types/canonical.types";
-import { generateElkLayout } from "./autoLayout";
-import { resolvePortNode } from "./importCanonical";
+import {
+  generateElkLayoutWithBoundaries,
+  getBounds,
+  type LayoutInstance,
+  type VirtualBoundaryTerminal,
+} from "./autoLayout";
+import { resolvePortNode, restoreIntermediateRouting } from "./importCanonical";
 import {
   scheduleUpdate,
   updateCanvasSet,
@@ -18,22 +24,20 @@ import {
   forceResetNodesSet,
 } from "../engine";
 
-/**
- * Minimal live component interface used by the partial-beautify pipeline.
- * CircuitVerse components have dynamic port and direction properties.
- */
-type CVComponent = ComponentInstance & {
-  objectType: string;
+type CVComponent = LayoutInstance & {
   x: number;
   y: number;
   bitWidth: number;
-  nodeList?: Node[];
   update?: () => void;
-  // CircuitVerse components dynamically define ports and configuration properties.
   [key: string]: unknown;
 };
 
-/** Axis-aligned bounding box boundary representation. */
+type CVAnnotation = {
+  x: number;
+  y: number;
+  update?: () => void;
+};
+
 interface BoundingBox {
   minX: number;
   maxX: number;
@@ -42,24 +46,46 @@ interface BoundingBox {
 }
 
 const GRID = 10;
+const ROUTING_GUTTER = 30;
+const ASTAR_MARGIN = 120;
+const ASTAR_MAX_EXPANSIONS = 15_000;
 
-/**
- * Snaps a coordinate value to the nearest CircuitVerse grid point (multiple of 10).
- *
- * @param v - Coordinate value to snap.
- * @returns Snapped coordinate value.
- */
 function snap(v: number): number {
   return Math.round(v / GRID) * GRID;
 }
 
-/**
- * Disconnects two nodes from each other and removes any corresponding Wire from scope.wires.
- *
- * @param scope - Current circuit scope.
- * @param nodeA - First node.
- * @param nodeB - Second node.
- */
+function ceilGrid(v: number): number {
+  return v <= 0 ? 0 : Math.ceil(v / GRID) * GRID;
+}
+
+function getComponentBox(inst: CVComponent, x = inst.x, y = inst.y): BoundingBox {
+  const b = getBounds(inst);
+  return {
+    minX: x - b.left,
+    maxX: x + b.right,
+    minY: y - b.up,
+    maxY: y + b.down,
+  };
+}
+
+function unionBoxes(boxes: BoundingBox[]): BoundingBox {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const b of boxes) {
+    if (b.minX < minX) minX = b.minX;
+    if (b.maxX > maxX) maxX = b.maxX;
+    if (b.minY < minY) minY = b.minY;
+    if (b.maxY > maxY) maxY = b.maxY;
+  }
+  return { minX, maxX, minY, maxY };
+}
+
+function boxesOverlap(a: BoundingBox, b: BoundingBox): boolean {
+  return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY;
+}
+
 function disconnectNodes(scope: Scope, nodeA: Node, nodeB: Node): void {
   if (nodeA.connections) {
     nodeA.connections = nodeA.connections.filter((n: Node) => n !== nodeB);
@@ -75,12 +101,6 @@ function disconnectNodes(scope: Scope, nodeA: Node, nodeB: Node): void {
   }
 }
 
-/**
- * Completely removes an intermediate node (type 2) from the circuit graph and scope.
- *
- * @param scope - Current circuit scope.
- * @param node - Intermediate node to delete.
- */
 function deleteIntermediateNode(scope: Scope, node: Node): void {
   if (node.type !== 2) return;
   node.deleted = true;
@@ -101,22 +121,14 @@ function deleteIntermediateNode(scope: Scope, node: Node): void {
   }
 }
 
-/**
- * Connects two nodes with right-angled orthogonal wire segments.
- * All segments are strictly horizontal or vertical to eliminate diagonal wires.
- *
- * @param scope - Current circuit scope.
- * @param nodeA - Starting node.
- * @param nodeB - Ending node.
- * @param bitWidth - Bit width of the net.
- * @param netNodeMap - Map of existing intermediate nodes for this net keyed by "x,y".
- */
+/** Connects two nodes orthogonally (used as a fallback and for off-grid 5px port stubs). */
 function connectOrthogonal(
   scope: Scope,
   nodeA: Node,
   nodeB: Node,
   bitWidth: number | undefined,
   netNodeMap: Map<string, Node>,
+  touchedNodes?: Set<Node>,
 ): void {
   if (nodeA === nodeB) return;
   if (nodeA.connections?.includes(nodeB)) return;
@@ -126,53 +138,33 @@ function connectOrthogonal(
   const x2 = nodeB.absX();
   const y2 = nodeB.absY();
 
-  // If already collinear along X or Y axis, connect directly
   if (x1 === x2 || y1 === y2) {
     nodeA.connect(nodeB);
     return;
   }
 
-  function getOrCreateBend(x: number, y: number): Node {
+  const getOrCreateBend = (x: number, y: number): Node => {
     const key = `${x},${y}`;
     let bend = netNodeMap.get(key);
     if (!bend || bend.deleted) {
       if (nodeA.absX() === x && nodeA.absY() === y) return nodeA;
       if (nodeB.absX() === x && nodeB.absY() === y) return nodeB;
-
-      // node.js accepts a bit width number at runtime even if types are loose.
       bend = Reflect.construct(Node, [x, y, 2, scope.root, bitWidth ?? 1]) as Node;
       netNodeMap.set(key, bend);
+      touchedNodes?.add(bend);
     }
     return bend;
-  }
+  };
 
-  const midX = snap((x1 + x2) / 2);
-
-  if (midX !== x1 && midX !== x2) {
-    // Standard horizontal -> vertical -> horizontal Z-route
-    const b1 = getOrCreateBend(midX, y1);
-    const b2 = getOrCreateBend(midX, y2);
-    if (!nodeA.connections?.includes(b1)) nodeA.connect(b1);
-    if (b1 !== b2 && !b1.connections?.includes(b2)) b1.connect(b2);
-    if (!b2.connections?.includes(nodeB)) b2.connect(nodeB);
-  } else {
-    // Single L-bend at (x2, y1)
-    const b = getOrCreateBend(x2, y1);
-    if (!nodeA.connections?.includes(b)) nodeA.connect(b);
-    if (!b.connections?.includes(nodeB)) b.connect(nodeB);
-  }
+  const horizFirst = Math.abs(x2 - x1) >= Math.abs(y2 - y1);
+  const bend = getOrCreateBend(horizFirst ? x2 : x1, horizFirst ? y1 : y2);
+  if (!nodeA.connections?.includes(bend)) nodeA.connect(bend);
+  if (!bend.connections?.includes(nodeB)) bend.connect(nodeB);
 }
 
-/**
- * Cleans up an internal net: deletes all obsolete intermediate nodes and severs port connections.
- *
- * @param scope - Current circuit scope.
- * @param portNodes - Port nodes belonging to this internal net.
- */
 function cleanInternalNet(scope: Scope, portNodes: Node[]): void {
-  const netNodes = new Set<Node>();
+  const netNodes = new Set<Node>(portNodes);
   const queue: Node[] = [...portNodes];
-  for (const p of portNodes) netNodes.add(p);
 
   while (queue.length > 0) {
     const curr = queue.shift()!;
@@ -197,32 +189,15 @@ function cleanInternalNet(scope: Scope, portNodes: Node[]): void {
   }
 }
 
-/**
- * Cleans up a boundary net:
- * - Keeps all unselected wiring completely intact
- * - Disconnects selected ports from unselected wires
- * - Deletes intermediate nodes reachable only from selected ports
- * - Prunes dead-end bends inside the selected components' bounding box
- * - Preserves unselected wiring outside the bounding box as stable connection anchors
- *
- * @param scope - Current circuit scope.
- * @param netSelectedPorts - Ports on this net that belong to selected components.
- * @param netUnselectedPorts - Ports on this net that belong to unselected components.
- * @param selectedBox - Bounding box of the selected components.
- * @returns Array of anchor nodes on the unselected side to connect to.
- */
 function cleanBoundaryNet(
   scope: Scope,
   netSelectedPorts: Node[],
   netUnselectedPorts: Node[],
-  selectedBox: BoundingBox,
 ): Node[] {
   const selectedPortSet = new Set(netSelectedPorts);
-  const unselectedReachable = new Set<Node>();
+  const unselectedReachable = new Set<Node>(netUnselectedPorts);
   const queue: Node[] = [...netUnselectedPorts];
-  for (const u of netUnselectedPorts) unselectedReachable.add(u);
 
-  // Traverse unselected side without crossing selected ports
   while (queue.length > 0) {
     const curr = queue.shift()!;
     for (const neighbor of curr.connections ?? []) {
@@ -233,10 +208,8 @@ function cleanBoundaryNet(
     }
   }
 
-  // Traverse selected side
-  const selectedReachable = new Set<Node>();
+  const selectedReachable = new Set<Node>(netSelectedPorts);
   const sQueue: Node[] = [...netSelectedPorts];
-  for (const s of netSelectedPorts) selectedReachable.add(s);
   while (sQueue.length > 0) {
     const curr = sQueue.shift()!;
     for (const neighbor of curr.connections ?? []) {
@@ -247,7 +220,6 @@ function cleanBoundaryNet(
     }
   }
 
-  // Sever connections between selected ports and unselected side
   const cutNeighbors: Node[] = [];
   for (const selPort of netSelectedPorts) {
     for (const neighbor of (selPort.connections ?? []).slice()) {
@@ -258,14 +230,14 @@ function cleanBoundaryNet(
     }
   }
 
-  // Delete intermediate nodes on the selected side
   for (const node of selectedReachable) {
     if (node.type === 2) {
       deleteIntermediateNode(scope, node);
     }
   }
 
-  // Prune dead-end intermediate nodes on the unselected side that lie inside the selected region
+  // Peel dead-end intermediate branches back to either an unselected component port
+  // or a degree >= 2 junction serving other unselected wiring.
   const pruneQueue: Node[] = [...cutNeighbors];
   const anchors = new Set<Node>();
 
@@ -280,48 +252,520 @@ function cleanBoundaryNet(
 
     const conns = node.connections ?? [];
     if (conns.length === 0) {
+      anchors.delete(node);
       deleteIntermediateNode(scope, node);
     } else if (conns.length === 1) {
-      const isInside =
-        node.absX() >= selectedBox.minX &&
-        node.absX() <= selectedBox.maxX &&
-        node.absY() >= selectedBox.minY &&
-        node.absY() <= selectedBox.maxY;
-
-      if (isInside) {
-        // Bend inside the selected area that led to the old port: prune it back
-        const parentNode = conns[0];
-        deleteIntermediateNode(scope, node);
-        pruneQueue.push(parentNode);
-      } else {
-        // Outside the selected area: keep as stable anchor for unselected wiring
-        anchors.add(node);
-      }
+      const parentNode = conns[0];
+      anchors.delete(node);
+      deleteIntermediateNode(scope, node);
+      pruneQueue.push(parentNode);
     } else {
-      // Degree >= 2 connects other unselected wires: keep as anchor
+      // Degree >= 2 connects other unselected wiring: keep as stable anchor.
       anchors.add(node);
     }
   }
 
-  if (anchors.size === 0 && netUnselectedPorts.length > 0) {
-    anchors.add(netUnselectedPorts[0]);
+  const liveAnchors = Array.from(anchors).filter((a) => !a.deleted);
+  if (liveAnchors.length === 0 && netUnselectedPorts.length > 0) {
+    liveAnchors.push(netUnselectedPorts[0]);
   }
 
-  return Array.from(anchors);
+  return liveAnchors;
+}
+
+// ── Orthogonal Split-Plane Space Making ────────────────────────────────────
+
+function getScopeAnnotations(scope: Scope): CVAnnotation[] {
+  const annotations: CVAnnotation[] = [];
+  for (const typeName of annotationList) {
+    const list = Reflect.get(scope, typeName) as CVAnnotation[] | undefined;
+    if (Array.isArray(list)) annotations.push(...list);
+  }
+  return annotations;
 }
 
 /**
- * Core logic for Partial Circuit Beautification.
- * Rearranges only the user-selected components using ELK layout while keeping
- * the bounding-box center identical and re-routing wires orthogonally.
- *
- * @param selectedInstances - Live component instances chosen by the user.
- * @param components - Full canonical component list for the active circuit.
- * @param nets - Full canonical net list for the active circuit.
- * @param instanceMap - Maps canonical component IDs to live component instances.
- * @param instanceToId - Maps live component instances to canonical component IDs.
- * @param scope - The active circuit scope.
+ * Checks whether the newly laid-out selection collides with unselected components.
+ * If free space already exists, moves nothing. Otherwise pushes surrounding
+ * components, annotations, and intermediate wire nodes along orthogonal split planes.
  */
+function makeSpaceForSelection(
+  scope: Scope,
+  selectedOldBox: BoundingBox,
+  newSelectionBox: BoundingBox,
+  unselectedComponents: CVComponent[],
+  touchedNodes: Set<Node>,
+): void {
+  const targetBox: BoundingBox = {
+    minX: newSelectionBox.minX - ROUTING_GUTTER,
+    maxX: newSelectionBox.maxX + ROUTING_GUTTER,
+    minY: newSelectionBox.minY - ROUTING_GUTTER,
+    maxY: newSelectionBox.maxY + ROUTING_GUTTER,
+  };
+
+  let dxLeft = 0;
+  let dxRight = 0;
+  let dyUp = 0;
+  let dyDown = 0;
+
+  const splitX = (selectedOldBox.minX + selectedOldBox.maxX) / 2;
+  const splitY = (selectedOldBox.minY + selectedOldBox.maxY) / 2;
+
+  for (const comp of unselectedComponents) {
+    const uBox = getComponentBox(comp);
+    if (!boxesOverlap(uBox, targetBox)) continue;
+
+    // Classify relative to the original selection box to pick a natural push axis.
+    const pushLeft = uBox.maxX - targetBox.minX;
+    const pushRight = targetBox.maxX - uBox.minX;
+    const pushUp = uBox.maxY - targetBox.minY;
+    const pushDown = targetBox.maxY - uBox.minY;
+
+    if (uBox.maxX <= selectedOldBox.minX + GRID) {
+      dxLeft = Math.max(dxLeft, pushLeft);
+    } else if (uBox.minX >= selectedOldBox.maxX - GRID) {
+      dxRight = Math.max(dxRight, pushRight);
+    } else if (uBox.maxY <= selectedOldBox.minY + GRID) {
+      dyUp = Math.max(dyUp, pushUp);
+    } else if (uBox.minY >= selectedOldBox.maxY - GRID) {
+      dyDown = Math.max(dyDown, pushDown);
+    } else {
+      // Unselected component sat inside the original selection bounds: push along min penetration.
+      const candidates = [
+        { dir: "L" as const, cost: Math.max(0, pushLeft) },
+        { dir: "R" as const, cost: Math.max(0, pushRight) },
+        { dir: "U" as const, cost: Math.max(0, pushUp) },
+        { dir: "D" as const, cost: Math.max(0, pushDown) },
+      ].sort((a, b) => a.cost - b.cost);
+
+      const best = candidates[0];
+      if (best.dir === "L") dxLeft = Math.max(dxLeft, best.cost);
+      else if (best.dir === "R") dxRight = Math.max(dxRight, best.cost);
+      else if (best.dir === "U") dyUp = Math.max(dyUp, best.cost);
+      else dyDown = Math.max(dyDown, best.cost);
+    }
+  }
+
+  dxLeft = ceilGrid(dxLeft);
+  dxRight = ceilGrid(dxRight);
+  dyUp = ceilGrid(dyUp);
+  dyDown = ceilGrid(dyDown);
+
+  if (dxLeft === 0 && dxRight === 0 && dyUp === 0 && dyDown === 0) {
+    return; // Space already exists — keep surrounding circuit untouched.
+  }
+
+  const shiftForPoint = (x: number, y: number): { dx: number; dy: number } => ({
+    dx: x < splitX ? -dxLeft : dxRight,
+    dy: y < splitY ? -dyUp : dyDown,
+  });
+
+  // Shift unselected components.
+  for (const comp of unselectedComponents) {
+    const { dx, dy } = shiftForPoint(comp.x, comp.y);
+    if (dx !== 0 || dy !== 0) {
+      comp.x += dx;
+      comp.y += dy;
+      comp.update?.();
+    }
+  }
+
+  // Shift annotations along the same half-planes.
+  for (const ann of getScopeAnnotations(scope)) {
+    const { dx, dy } = shiftForPoint(ann.x, ann.y);
+    if (dx !== 0 || dy !== 0) {
+      ann.x += dx;
+      ann.y += dy;
+      ann.update?.();
+    }
+  }
+
+  // Shift surviving unselected intermediate wire nodes (internal selected nets are already deleted).
+  for (const node of scope.allNodes ?? []) {
+    if (node.type !== 2 || node.deleted) continue;
+    const { dx, dy } = shiftForPoint(node.x, node.y);
+    if (dx !== 0 || dy !== 0) {
+      node.x += dx;
+      node.y += dy;
+    }
+  }
+
+  // Guard: if any unselected port straddled splitX/splitY relative to its parent component center,
+  // repair that specific wire orthogonally so zero diagonal segments ever remain.
+  for (const wire of (scope.wires ?? []).slice()) {
+    const a = wire.node1;
+    const b = wire.node2;
+    if (a.deleted || b.deleted) continue;
+    if (a.absX() !== b.absX() && a.absY() !== b.absY()) {
+      disconnectNodes(scope, a, b);
+      connectOrthogonal(scope, a, b, a.bitWidth, new Map(), touchedNodes);
+    }
+  }
+}
+
+// ── Obstacle-Aware Orthogonal Grid A* Boundary Router ──────────────────────
+
+interface HeapEntry {
+  state: number;
+  f: number;
+}
+
+class MinHeap {
+  private data: HeapEntry[] = [];
+
+  get size(): number {
+    return this.data.length;
+  }
+
+  push(entry: HeapEntry): void {
+    this.data.push(entry);
+    let idx = this.data.length - 1;
+    while (idx > 0) {
+      const parent = (idx - 1) >> 1;
+      if (this.data[parent].f <= this.data[idx].f) break;
+      [this.data[parent], this.data[idx]] = [this.data[idx], this.data[parent]];
+      idx = parent;
+    }
+  }
+
+  pop(): HeapEntry | undefined {
+    const top = this.data[0];
+    const last = this.data.pop();
+    if (this.data.length > 0 && last) {
+      this.data[0] = last;
+      let idx = 0;
+      while (true) {
+        const left = (idx << 1) + 1;
+        const right = left + 1;
+        let smallest = idx;
+        if (left < this.data.length && this.data[left].f < this.data[smallest].f) {
+          smallest = left;
+        }
+        if (right < this.data.length && this.data[right].f < this.data[smallest].f) {
+          smallest = right;
+        }
+        if (smallest === idx) break;
+        [this.data[idx], this.data[smallest]] = [this.data[smallest], this.data[idx]];
+        idx = smallest;
+      }
+    }
+    return top;
+  }
+}
+
+interface GridRouterContext {
+  minGx: number;
+  maxGx: number;
+  minGy: number;
+  maxGy: number;
+  stride: number;
+  blocked: Set<number>;
+  occupiedH: Set<number>;
+  occupiedV: Set<number>;
+}
+
+function cellIndex(ctx: GridRouterContext, gx: number, gy: number): number {
+  return (gy - ctx.minGy) * ctx.stride + (gx - ctx.minGx);
+}
+
+function markBoxBlocked(ctx: GridRouterContext, box: BoundingBox): void {
+  // Block strict interior cells so ports lying on the component perimeter remain enterable.
+  const gx0 = Math.floor(box.minX / GRID) + 1;
+  const gx1 = Math.ceil(box.maxX / GRID) - 1;
+  const gy0 = Math.floor(box.minY / GRID) + 1;
+  const gy1 = Math.ceil(box.maxY / GRID) - 1;
+
+  for (let gy = Math.max(ctx.minGy, gy0); gy <= Math.min(ctx.maxGy, gy1); gy++) {
+    for (let gx = Math.max(ctx.minGx, gx0); gx <= Math.min(ctx.maxGx, gx1); gx++) {
+      ctx.blocked.add(cellIndex(ctx, gx, gy));
+    }
+  }
+}
+
+function markSegmentOccupied(
+  ctx: GridRouterContext,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): void {
+  const gx1 = Math.round(x1 / GRID);
+  const gy1 = Math.round(y1 / GRID);
+  const gx2 = Math.round(x2 / GRID);
+  const gy2 = Math.round(y2 / GRID);
+
+  if (gy1 === gy2 && gy1 >= ctx.minGy && gy1 <= ctx.maxGy) {
+    const start = Math.max(ctx.minGx, Math.min(gx1, gx2));
+    const end = Math.min(ctx.maxGx, Math.max(gx1, gx2));
+    for (let gx = start; gx < end; gx++) {
+      ctx.occupiedH.add(cellIndex(ctx, gx, gy1));
+    }
+  } else if (gx1 === gx2 && gx1 >= ctx.minGx && gx1 <= ctx.maxGx) {
+    const start = Math.max(ctx.minGy, Math.min(gy1, gy2));
+    const end = Math.min(ctx.maxGy, Math.max(gy1, gy2));
+    for (let gy = start; gy < end; gy++) {
+      ctx.occupiedV.add(cellIndex(ctx, gx1, gy));
+    }
+  }
+}
+
+function buildGridRouterContext(
+  scope: Scope,
+  newSelectionBox: BoundingBox,
+  unselectedComponents: CVComponent[],
+  boundaryAnchors: Node[],
+  boundaryTargets: Node[],
+): GridRouterContext {
+  const boxes: BoundingBox[] = [newSelectionBox];
+  for (const comp of unselectedComponents) boxes.push(getComponentBox(comp));
+
+  const bounds = unionBoxes(boxes);
+  for (const node of [...boundaryAnchors, ...boundaryTargets]) {
+    bounds.minX = Math.min(bounds.minX, node.absX());
+    bounds.maxX = Math.max(bounds.maxX, node.absX());
+    bounds.minY = Math.min(bounds.minY, node.absY());
+    bounds.maxY = Math.max(bounds.maxY, node.absY());
+  }
+
+  const minGx = Math.floor((bounds.minX - ASTAR_MARGIN) / GRID);
+  const maxGx = Math.ceil((bounds.maxX + ASTAR_MARGIN) / GRID);
+  const minGy = Math.floor((bounds.minY - ASTAR_MARGIN) / GRID);
+  const maxGy = Math.ceil((bounds.maxY + ASTAR_MARGIN) / GRID);
+
+  const ctx: GridRouterContext = {
+    minGx,
+    maxGx,
+    minGy,
+    maxGy,
+    stride: maxGx - minGx + 1,
+    blocked: new Set(),
+    occupiedH: new Set(),
+    occupiedV: new Set(),
+  };
+
+  // Block the interior of the newly laid-out selection box and every unselected component.
+  markBoxBlocked(ctx, newSelectionBox);
+  for (const comp of unselectedComponents) {
+    markBoxBlocked(ctx, getComponentBox(comp));
+  }
+
+  // Record existing wires for soft overlap/crossing avoidance.
+  for (const wire of scope.wires ?? []) {
+    if (wire.node1.deleted || wire.node2.deleted) continue;
+    markSegmentOccupied(
+      ctx,
+      wire.node1.absX(),
+      wire.node1.absY(),
+      wire.node2.absX(),
+      wire.node2.absY(),
+    );
+  }
+
+  return ctx;
+}
+
+const DX = [1, -1, 0, 0];
+const DY = [0, 0, 1, -1];
+
+function runGridAStar(
+  ctx: GridRouterContext,
+  startGx: number,
+  startGy: number,
+  goalCells: Map<number, Node>,
+  allowSoftObstacles: boolean,
+): { waypoints: Array<{ x: number; y: number }>; reachedNode: Node } | null {
+  const startCell = cellIndex(ctx, startGx, startGy);
+  const immediateGoal = goalCells.get(startCell);
+  if (immediateGoal) {
+    return { waypoints: [], reachedNode: immediateGoal };
+  }
+
+  const goalCoords: Array<{ gx: number; gy: number }> = [];
+  for (const cell of goalCells.keys()) {
+    const gy = Math.floor(cell / ctx.stride) + ctx.minGy;
+    const gx = (cell % ctx.stride) + ctx.minGx;
+    goalCoords.push({ gx, gy });
+  }
+
+  const heuristic = (gx: number, gy: number): number => {
+    let best = Infinity;
+    for (const g of goalCoords) {
+      const d = Math.abs(gx - g.gx) + Math.abs(gy - g.gy);
+      if (d < best) best = d;
+    }
+    return best;
+  };
+
+  const gScore = new Map<number, number>();
+  const cameFrom = new Map<number, number>();
+  const heap = new MinHeap();
+
+  // State encoding: cell * 5 + dir (dir 4 = start with no previous direction).
+  const startState = startCell * 5 + 4;
+  gScore.set(startState, 0);
+  heap.push({ state: startState, f: heuristic(startGx, startGy) });
+
+  let expansions = 0;
+
+  while (heap.size > 0 && expansions < ASTAR_MAX_EXPANSIONS) {
+    const current = heap.pop()!;
+    const currG = gScore.get(current.state);
+    if (currG === undefined) continue;
+    expansions++;
+
+    const currDir = current.state % 5;
+    const currCell = Math.floor(current.state / 5);
+    const currGy = Math.floor(currCell / ctx.stride) + ctx.minGy;
+    const currGx = (currCell % ctx.stride) + ctx.minGx;
+
+    const reachedGoal = goalCells.get(currCell);
+    if (reachedGoal) {
+      // Reconstruct grid path and collapse into corner waypoints.
+      const cells: Array<{ gx: number; gy: number }> = [];
+      let trace: number | undefined = current.state;
+      while (trace !== undefined) {
+        const c = Math.floor(trace / 5);
+        cells.push({
+          gx: (c % ctx.stride) + ctx.minGx,
+          gy: Math.floor(c / ctx.stride) + ctx.minGy,
+        });
+        trace = cameFrom.get(trace);
+      }
+      cells.reverse();
+
+      const waypoints: Array<{ x: number; y: number }> = [];
+      for (let i = 1; i < cells.length - 1; i++) {
+        const prev = cells[i - 1];
+        const curr = cells[i];
+        const next = cells[i + 1];
+        const sameX = prev.gx === curr.gx && curr.gx === next.gx;
+        const sameY = prev.gy === curr.gy && curr.gy === next.gy;
+        if (!sameX && !sameY) {
+          waypoints.push({ x: curr.gx * GRID, y: curr.gy * GRID });
+        }
+      }
+      return { waypoints, reachedNode: reachedGoal };
+    }
+
+    for (let dir = 0; dir < 4; dir++) {
+      const nx = currGx + DX[dir];
+      const ny = currGy + DY[dir];
+      if (nx < ctx.minGx || nx > ctx.maxGx || ny < ctx.minGy || ny > ctx.maxGy) continue;
+
+      const nextCell = cellIndex(ctx, nx, ny);
+      const isGoal = goalCells.has(nextCell);
+      const isBlocked = !isGoal && nextCell !== startCell && ctx.blocked.has(nextCell);
+      if (isBlocked && !allowSoftObstacles) continue;
+
+      let stepCost = 1;
+      if (isBlocked) stepCost += 250;
+      if (currDir !== 4 && currDir !== dir) stepCost += 5;
+
+      // Penalize collinear overlap and perpendicular wire crossings.
+      if (dir === 0 || dir === 1) {
+        const edgeCell = cellIndex(ctx, Math.min(currGx, nx), currGy);
+        if (ctx.occupiedH.has(edgeCell)) stepCost += 60;
+        if (ctx.occupiedV.has(nextCell)) stepCost += 8;
+      } else {
+        const edgeCell = cellIndex(ctx, currGx, Math.min(currGy, ny));
+        if (ctx.occupiedV.has(edgeCell)) stepCost += 60;
+        if (ctx.occupiedH.has(nextCell)) stepCost += 8;
+      }
+
+      const nextState = nextCell * 5 + dir;
+      const tentativeG = currG + stepCost;
+      if (tentativeG < (gScore.get(nextState) ?? Infinity)) {
+        gScore.set(nextState, tentativeG);
+        cameFrom.set(nextState, current.state);
+        heap.push({ state: nextState, f: tentativeG + heuristic(nx, ny) });
+      }
+    }
+  }
+
+  return null;
+}
+
+function routeBoundaryNet(
+  scope: Scope,
+  ctx: GridRouterContext,
+  anchors: Node[],
+  initialTargets: Node[],
+  bitWidth: number | undefined,
+  touchedNodes: Set<Node>,
+): void {
+  const netNodeMap = new Map<string, Node>();
+  const goalCells = new Map<number, Node>();
+  const addedSegments: Array<[number, number, number, number]> = [];
+
+  for (const target of initialTargets) {
+    const tx = target.absX();
+    const ty = target.absY();
+    netNodeMap.set(`${tx},${ty}`, target);
+    goalCells.set(cellIndex(ctx, Math.round(tx / GRID), Math.round(ty / GRID)), target);
+  }
+
+  // Route closest anchors first so farther anchors can branch cleanly off the trunk.
+  const ref = initialTargets[0];
+  const orderedAnchors = [...anchors].sort(
+    (a, b) =>
+      Math.abs(a.absX() - ref.absX()) +
+      Math.abs(a.absY() - ref.absY()) -
+      (Math.abs(b.absX() - ref.absX()) + Math.abs(b.absY() - ref.absY())),
+  );
+
+  for (const anchor of orderedAnchors) {
+    const startGx = Math.round(anchor.absX() / GRID);
+    const startGy = Math.round(anchor.absY() / GRID);
+
+    const route =
+      runGridAStar(ctx, startGx, startGy, goalCells, false) ??
+      runGridAStar(ctx, startGx, startGy, goalCells, true);
+
+    if (!route) {
+      // Final safety fallback guarantees electrical reachability.
+      let bestTarget = initialTargets[0];
+      let bestDist = Infinity;
+      for (const t of initialTargets) {
+        const d = Math.abs(t.absX() - anchor.absX()) + Math.abs(t.absY() - anchor.absY());
+        if (d < bestDist) {
+          bestDist = d;
+          bestTarget = t;
+        }
+      }
+      connectOrthogonal(scope, anchor, bestTarget, bitWidth, netNodeMap, touchedNodes);
+      continue;
+    }
+
+    const chain: Node[] = [anchor];
+    for (const pt of route.waypoints) {
+      const key = `${pt.x},${pt.y}`;
+      let bend = netNodeMap.get(key);
+      if (!bend || bend.deleted) {
+        bend = Reflect.construct(Node, [pt.x, pt.y, 2, scope.root, bitWidth ?? 1]) as Node;
+        netNodeMap.set(key, bend);
+        touchedNodes.add(bend);
+      }
+      chain.push(bend);
+      goalCells.set(cellIndex(ctx, Math.round(pt.x / GRID), Math.round(pt.y / GRID)), bend);
+    }
+    chain.push(route.reachedNode);
+
+    for (let i = 1; i < chain.length; i++) {
+      const a = chain[i - 1];
+      const b = chain[i];
+      connectOrthogonal(scope, a, b, bitWidth, netNodeMap, touchedNodes);
+      addedSegments.push([a.absX(), a.absY(), b.absX(), b.absY()]);
+    }
+  }
+
+  // Register finished net segments so subsequent boundary nets space around them.
+  for (const [x1, y1, x2, y2] of addedSegments) {
+    markSegmentOccupied(ctx, x1, y1, x2, y2);
+  }
+}
+
+// ── Main Entry Point ───────────────────────────────────────────────────────
+
 export async function partialBeautifyCircuit(
   selectedInstances: CVComponent[],
   components: CanonicalComponent[],
@@ -330,7 +774,7 @@ export async function partialBeautifyCircuit(
   instanceToId: Map<ComponentInstance, string>,
   scope: Scope,
 ): Promise<void> {
-  // ── 1. Identify selected canonical IDs ──────────────────────────────────
+  // ── 1. Identify selected vs unselected canonical components ──────────────
   const selectedIds = new Set<string>();
   for (const inst of selectedInstances) {
     const id = instanceToId.get(inst);
@@ -338,89 +782,115 @@ export async function partialBeautifyCircuit(
   }
 
   const selectedCanonicalComponents = components.filter((c) => selectedIds.has(c.id));
-  if (selectedCanonicalComponents.length === 0) return;
+  const selectedComponents = selectedCanonicalComponents
+    .map((c) => instanceMap.get(c.id) as CVComponent | undefined)
+    .filter((inst): inst is CVComponent => inst !== undefined);
 
-  // ── 2. Record the original bounding-box center of selected components ───
-  let minX = Infinity;
-  let maxX = -Infinity;
-  let minY = Infinity;
-  let maxY = -Infinity;
+  if (selectedComponents.length === 0) return;
 
-  for (const inst of selectedInstances) {
-    minX = Math.min(minX, inst.x);
-    maxX = Math.max(maxX, inst.x);
-    minY = Math.min(minY, inst.y);
-    maxY = Math.max(maxY, inst.y);
+  const unselectedComponents: CVComponent[] = [];
+  for (const comp of components) {
+    if (selectedIds.has(comp.id)) continue;
+    const inst = instanceMap.get(comp.id) as CVComponent | undefined;
+    if (inst) unselectedComponents.push(inst);
   }
 
+  // ── 2. Record true pre-beautify bounding box & centroid ──────────────────
+  const selectedOldBox = unionBoxes(selectedComponents.map((inst) => getComponentBox(inst)));
   const centerBefore = {
-    x: (minX + maxX) / 2,
-    y: (minY + maxY) / 2,
+    x: (selectedOldBox.minX + selectedOldBox.maxX) / 2,
+    y: (selectedOldBox.minY + selectedOldBox.maxY) / 2,
   };
 
-  const selectedBox: BoundingBox = {
-    minX: minX - 30,
-    maxX: maxX + 30,
-    minY: minY - 30,
-    maxY: maxY + 30,
-  };
-
-  // ── 3. Partition nets into internal, boundary, and subgraph nets ────────
+  // ── 3. Partition nets & build virtual boundary terminals ─────────────────
   const internalNets: CanonicalNet[] = [];
   const boundaryNets: CanonicalNet[] = [];
   const subgraphNets: CanonicalNet[] = [];
+  const virtualTerminals: VirtualBoundaryTerminal[] = [];
+  const virtualTerminalByNet = new Map<string, VirtualBoundaryTerminal>();
 
   for (const net of nets) {
-    let hasSelected = false;
-    let hasUnselected = false;
-    const internalConns: string[] = [];
+    const selectedConns: string[] = [];
+    const unselectedConns: string[] = [];
 
     for (const conn of net.connections) {
       const compId = conn.slice(0, conn.indexOf("."));
       if (selectedIds.has(compId)) {
-        hasSelected = true;
-        internalConns.push(conn);
+        selectedConns.push(conn);
       } else {
-        hasUnselected = true;
+        unselectedConns.push(conn);
       }
     }
 
-    if (hasSelected && !hasUnselected) {
+    if (selectedConns.length > 0 && unselectedConns.length === 0) {
       internalNets.push(net);
-    } else if (hasSelected && hasUnselected) {
+      if (selectedConns.length >= 2) {
+        subgraphNets.push({ id: net.id, bitWidth: net.bitWidth, connections: selectedConns });
+      }
+    } else if (selectedConns.length > 0 && unselectedConns.length > 0) {
       boundaryNets.push(net);
-    }
+      subgraphNets.push({ id: net.id, bitWidth: net.bitWidth, connections: selectedConns });
 
-    if (internalConns.length >= 2) {
-      subgraphNets.push({
-        id: net.id,
-        bitWidth: net.bitWidth,
-        connections: internalConns,
-      });
+      // Classify signal direction relative to the selection.
+      const unselectedNodes = unselectedConns
+        .map((c) => resolvePortNode(c, instanceMap))
+        .filter((n): n is Node => n !== null);
+      const selectedNodes = selectedConns
+        .map((c) => resolvePortNode(c, instanceMap))
+        .filter((n): n is Node => n !== null);
+
+      const hasUnselectedDriver = unselectedNodes.some((n) => n.type === 1);
+      const hasSelectedDriver = selectedNodes.some((n) => n.type === 1);
+
+      const avgUnselectedX =
+        unselectedNodes.length > 0
+          ? unselectedNodes.reduce((sum, n) => sum + n.absX(), 0) / unselectedNodes.length
+          : centerBefore.x;
+      const avgUnselectedY =
+        unselectedNodes.length > 0
+          ? unselectedNodes.reduce((sum, n) => sum + n.absY(), 0) / unselectedNodes.length
+          : centerBefore.y;
+
+      const role: "INPUT" | "OUTPUT" = hasUnselectedDriver
+        ? "INPUT"
+        : hasSelectedDriver
+          ? "OUTPUT"
+          : avgUnselectedX <= centerBefore.x
+            ? "INPUT"
+            : "OUTPUT";
+
+      const terminal: VirtualBoundaryTerminal = {
+        id: `__v_${role === "INPUT" ? "in" : "out"}_${net.id}`,
+        netId: net.id,
+        role,
+        anchorY: avgUnselectedY,
+      };
+      virtualTerminals.push(terminal);
+      virtualTerminalByNet.set(net.id, terminal);
     }
   }
 
-  // ── 4. Run ELK on the selected sub-graph ─────────────────────────────────
-  const elkLayout = await generateElkLayout(selectedCanonicalComponents, subgraphNets, instanceMap);
+  // ── 4. Run full ELK layout with virtual boundary I/O terminals ───────────
+  const { layout: elkLayout, virtualTerminalPositions } = await generateElkLayoutWithBoundaries(
+    selectedCanonicalComponents,
+    subgraphNets,
+    instanceMap,
+    virtualTerminals,
+  );
 
-  // ── 5. Compute ELK centroid and translation offset ──────────────────────
-  let elkMinX = Infinity;
-  let elkMaxX = -Infinity;
-  let elkMinY = Infinity;
-  let maxYElk = -Infinity;
-
+  // ── 5. Compute ELK bounding box & translation offset ─────────────────────
+  const elkComponentBoxes: BoundingBox[] = [];
   for (const comp of selectedCanonicalComponents) {
+    const inst = instanceMap.get(comp.id) as CVComponent | undefined;
     const pos = elkLayout[comp.id] as CanonicalComponentPosition | undefined;
-    if (!pos) continue;
-    elkMinX = Math.min(elkMinX, pos.x);
-    elkMaxX = Math.max(elkMaxX, pos.x);
-    elkMinY = Math.min(elkMinY, pos.y);
-    maxYElk = Math.max(maxYElk, pos.y);
+    if (!inst || !pos) continue;
+    elkComponentBoxes.push(getComponentBox(inst, pos.x, pos.y));
   }
 
+  const elkBox = unionBoxes(elkComponentBoxes);
   const centerAfter = {
-    x: (elkMinX + elkMaxX) / 2,
-    y: (elkMinY + maxYElk) / 2,
+    x: (elkBox.minX + elkBox.maxX) / 2,
+    y: (elkBox.minY + elkBox.maxY) / 2,
   };
 
   const offset = {
@@ -428,24 +898,38 @@ export async function partialBeautifyCircuit(
     y: snap(centerBefore.y - centerAfter.y),
   };
 
-  // ── 6. Clean obsolete wires and capture boundary anchors BEFORE moving ──
-  // Clean purely internal nets
+  const newSelectionBox: BoundingBox = {
+    minX: elkBox.minX + offset.x,
+    maxX: elkBox.maxX + offset.x,
+    minY: elkBox.minY + offset.y,
+    maxY: elkBox.maxY + offset.y,
+  };
+
+  const clearanceBox: BoundingBox = { ...newSelectionBox };
+  for (const pt of virtualTerminalPositions.values()) {
+    const vx = pt.x + offset.x;
+    const vy = pt.y + offset.y;
+    clearanceBox.minX = Math.min(clearanceBox.minX, vx);
+    clearanceBox.maxX = Math.max(clearanceBox.maxX, vx);
+    clearanceBox.minY = Math.min(clearanceBox.minY, vy);
+    clearanceBox.maxY = Math.max(clearanceBox.maxY, vy);
+  }
+
+  // ── 6. Clean obsolete internal & boundary wires BEFORE moving ────────────
   for (const net of internalNets) {
-    const portNodes: Node[] = [];
-    for (const conn of net.connections) {
-      const node = resolvePortNode(conn, instanceMap);
-      if (node) portNodes.push(node);
-    }
+    const portNodes = net.connections
+      .map((conn) => resolvePortNode(conn, instanceMap))
+      .filter((n): n is Node => n !== null);
     cleanInternalNet(scope, portNodes);
   }
 
-  // Clean boundary nets & collect anchors
   type BoundaryInfo = {
     net: CanonicalNet;
     anchors: Node[];
     selectedPorts: Node[];
   };
   const boundaryInfos: BoundaryInfo[] = [];
+  const touchedNodes = new Set<Node>();
 
   for (const net of boundaryNets) {
     const selectedPorts: Node[] = [];
@@ -455,106 +939,167 @@ export async function partialBeautifyCircuit(
       const compId = conn.slice(0, conn.indexOf("."));
       const node = resolvePortNode(conn, instanceMap);
       if (!node) continue;
-      if (selectedIds.has(compId)) {
-        selectedPorts.push(node);
-      } else {
-        unselectedPorts.push(node);
-      }
+      if (selectedIds.has(compId)) selectedPorts.push(node);
+      else unselectedPorts.push(node);
     }
 
     if (selectedPorts.length === 0 || unselectedPorts.length === 0) continue;
 
-    const anchors = cleanBoundaryNet(scope, selectedPorts, unselectedPorts, selectedBox);
+    const anchors = cleanBoundaryNet(scope, selectedPorts, unselectedPorts);
+    for (const a of anchors) {
+      if (a.type === 2) touchedNodes.add(a);
+    }
     boundaryInfos.push({ net, anchors, selectedPorts });
   }
 
-  // ── 7. Apply translated positions to live component instances ───────────
+  // ── 7. Make space in surrounding circuit if colliding ────────────────────
+  makeSpaceForSelection(
+    scope,
+    selectedOldBox,
+    clearanceBox,
+    unselectedComponents,
+    touchedNodes,
+  );
+
+  // ── 8. Place selected components at translated ELK coordinates ───────────
   for (const comp of selectedCanonicalComponents) {
     const inst = instanceMap.get(comp.id) as CVComponent | undefined;
-    if (!inst) continue;
     const pos = elkLayout[comp.id] as CanonicalComponentPosition | undefined;
-    if (!pos) continue;
+    if (!inst || !pos) continue;
 
-    inst.x = snap(pos.x + offset.x);
-    inst.y = snap(pos.y + offset.y);
+    inst.x = pos.x + offset.x;
+    inst.y = pos.y + offset.y;
     inst.update?.();
   }
 
-  // ── 8. Reconstruct internal wires ───────────────────────────────────────
-  // 8a. From ELK intermediate routing
+  // ── 9. Materialize ELK internal + perimeter routing (NO re-snapping) ─────
+  const netById = new Map(nets.map((n) => [n.id, n]));
+  const perimeterNodeByNet = new Map<string, Node>();
+
   if (elkLayout.intermediateNodes) {
     const elkRouting = elkLayout.intermediateNodes as Record<string, IntermediateNet>;
 
     for (const [netId, routing] of Object.entries(elkRouting)) {
-      const net = nets.find((n) => n.id === netId);
+      const net = netById.get(netId);
       if (!net) continue;
 
-      const junctionNodes: Node[] = routing.nodes.map((pt) => {
-        const x = snap(pt.x + offset.x);
-        const y = snap(pt.y + offset.y);
-        // node.js accepts a bit width number at runtime even if types are loose.
-        return Reflect.construct(Node, [x, y, 2, scope.root, net.bitWidth ?? 1]) as Node;
-      });
+      // Preserve exact sub-grid port alignment computed by autoLayout.ts (offset is already grid-snapped).
+      const offsetRouting: IntermediateNet = {
+        nodes: routing.nodes.map((pt) => ({
+          x: pt.x + offset.x,
+          y: pt.y + offset.y,
+        })),
+        connections: routing.connections,
+      };
 
-      for (const [a, b] of routing.connections) {
-        const nodeA =
-          typeof a === "number" ? junctionNodes[a] : resolvePortNode(a as string, instanceMap);
-        const nodeB =
-          typeof b === "number" ? junctionNodes[b] : resolvePortNode(b as string, instanceMap);
-        if (nodeA && nodeB && !nodeA.connections?.includes(nodeB)) {
-          if (nodeA.absX() === nodeB.absX() || nodeA.absY() === nodeB.absY()) {
-            nodeA.connect(nodeB);
-          } else {
-            // Guard: ensure strictly right-angled orthogonal segments if ELK snapped diagonally.
-            const netNodeMap = new Map<string, Node>();
-            connectOrthogonal(scope, nodeA, nodeB, net.bitWidth ?? 1, netNodeMap);
-          }
+      const prevCount = scope.allNodes?.length ?? 0;
+      restoreIntermediateRouting(scope, net, offsetRouting, instanceMap);
+      const createdNodes = (scope.allNodes ?? []).slice(prevCount);
+
+      for (const created of createdNodes) {
+        if (created.type === 2) touchedNodes.add(created);
+      }
+
+      const terminal = virtualTerminalByNet.get(netId);
+      const rawVirtualPos = terminal ? virtualTerminalPositions.get(terminal.id) : undefined;
+      if (rawVirtualPos) {
+        const targetX = rawVirtualPos.x + offset.x;
+        const targetY = rawVirtualPos.y + offset.y;
+        const perimeterNode = createdNodes.find(
+          (n) => !n.deleted && Math.abs(n.x - targetX) < 0.01 && Math.abs(n.y - targetY) < 0.01,
+        );
+        if (perimeterNode) {
+          perimeterNodeByNet.set(netId, perimeterNode);
         }
       }
     }
   }
 
-  // 8b. Internal nets that ELK routed directly (no intermediate nodes)
+  // Fallback for internal nets that ELK routed directly (no intermediate bends) or mocked ELK.
   for (const net of internalNets) {
     if (elkLayout.intermediateNodes?.[net.id]) continue;
-    const portNodes: Node[] = [];
-    for (const conn of net.connections) {
-      const node = resolvePortNode(conn, instanceMap);
-      if (node) portNodes.push(node);
-    }
+    const portNodes = net.connections
+      .map((conn) => resolvePortNode(conn, instanceMap))
+      .filter((n): n is Node => n !== null);
     const netNodeMap = new Map<string, Node>();
     for (let i = 1; i < portNodes.length; i++) {
-      connectOrthogonal(scope, portNodes[i - 1], portNodes[i], net.bitWidth, netNodeMap);
+      connectOrthogonal(scope, portNodes[i - 1], portNodes[i], net.bitWidth, netNodeMap, touchedNodes);
     }
   }
 
-  // ── 9. Reconnect boundary nets orthogonally ─────────────────────────────
+  // ── 10. Route boundary nets via obstacle-aware orthogonal Grid A* ────────
+  const allAnchors: Node[] = [];
+  const allTargets: Node[] = [];
   for (const { net, anchors, selectedPorts } of boundaryInfos) {
-    // If there are multiple selected ports and ELK didn't route them, connect them
-    if (selectedPorts.length > 1 && !elkLayout.intermediateNodes?.[net.id]) {
+    allAnchors.push(...anchors);
+    const perimeter = perimeterNodeByNet.get(net.id);
+    if (perimeter) allTargets.push(perimeter);
+    else allTargets.push(...selectedPorts);
+  }
+
+  const routerCtx = buildGridRouterContext(
+    scope,
+    newSelectionBox,
+    unselectedComponents,
+    allAnchors,
+    allTargets,
+  );
+
+  for (const { net, anchors, selectedPorts } of boundaryInfos) {
+    const perimeter = perimeterNodeByNet.get(net.id);
+
+    // If ELK returned no intermediate routing (e.g. unit-test FakeELK), ensure multiple selected ports connect.
+    if (!perimeter && selectedPorts.length > 1) {
       const netNodeMap = new Map<string, Node>();
       for (let i = 1; i < selectedPorts.length; i++) {
-        connectOrthogonal(scope, selectedPorts[i - 1], selectedPorts[i], net.bitWidth, netNodeMap);
+        connectOrthogonal(
+          scope,
+          selectedPorts[i - 1],
+          selectedPorts[i],
+          net.bitWidth,
+          netNodeMap,
+          touchedNodes,
+        );
       }
     }
 
-    // Connect each anchor on the unselected side to the closest selected port
-    for (const anchor of anchors) {
-      let bestPort = selectedPorts[0];
-      let bestDist = Infinity;
-      for (const sp of selectedPorts) {
-        const d = Math.abs(sp.absX() - anchor.absX()) + Math.abs(sp.absY() - anchor.absY());
-        if (d < bestDist) {
-          bestDist = d;
-          bestPort = sp;
-        }
+    const targets = perimeter ? [perimeter] : selectedPorts;
+    routeBoundaryNet(scope, routerCtx, anchors, targets, net.bitWidth, touchedNodes);
+  }
+
+  // ── 11. Scoped collinear merge (touched/new nodes only) ──────────────────
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const node of touchedNodes) {
+      if (node.type !== 2 || node.deleted) {
+        touchedNodes.delete(node);
+        continue;
       }
-      const netNodeMap = new Map<string, Node>();
-      connectOrthogonal(scope, anchor, bestPort, net.bitWidth, netNodeMap);
+      const conns = node.connections ?? [];
+      if (conns.length !== 2) continue;
+
+      const [a, b] = conns;
+      const nx = node.absX();
+      const ny = node.absY();
+      const ax = a.absX();
+      const ay = a.absY();
+      const bx = b.absX();
+      const by = b.absY();
+
+      if ((ax === nx && nx === bx) || (ay === ny && ny === by)) {
+        disconnectNodes(scope, node, a);
+        disconnectNodes(scope, node, b);
+        if (!a.connections?.includes(b)) a.connect(b);
+        deleteIntermediateNode(scope, node);
+        touchedNodes.delete(node);
+        changed = true;
+        break;
+      }
     }
   }
 
-  // ── 10. Clean wire array and trigger engine updates ──────────────────────
+  // ── 12. Clean wire array and trigger engine updates ──────────────────────
   if (scope.wires) {
     scope.wires = scope.wires.filter(
       (w: { node1: Node; node2: Node }) =>
