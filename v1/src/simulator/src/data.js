@@ -110,6 +110,7 @@ async function triggerBeautifyCircuit() {
       },
     ]),
   );
+  let importStarted = false;
   let originalProject;
   let nativeProjectBackup;
   try {
@@ -162,6 +163,7 @@ async function triggerBeautifyCircuit() {
     }
 
     activeCircuit.layout = undefined;
+    importStarted = true;
     const result = await importCanonical(project);
     if (!result.success) throw new Error(result.errors.join("\n"));
 
@@ -252,13 +254,22 @@ async function triggerBeautifyCircuit() {
     }
   } catch (err) {
     console.error("[beautifyCircuit] Error:", err);
-    await restorePreBeautifyState({
+    const errMsg = err instanceof Error ? err.message : String(err);
+    if (!importStarted) {
+      showError(`Beautify Circuit failed: ${errMsg}`);
+      return;
+    }
+    const restored = await restorePreBeautifyState({
       originalProject,
       nativeProjectBackup,
       savedScopeState,
       targetFocusId: activeCircuitId,
     });
-    showError(`Beautify Circuit failed: ${err instanceof Error ? err.message : String(err)}`);
+    showError(
+      restored
+        ? `Beautify Circuit failed: ${errMsg}`
+        : `Beautify Circuit failed (restoration failed — project may be incomplete): ${errMsg}`,
+    );
   } finally {
     beautifyInProgress = false;
   }
@@ -400,6 +411,7 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
   let nativeProjectBackup;
   let preBackup;
   let savedScopeState = new Map();
+  let layoutMutated = false;
 
   try {
     // ── Progress: Partial Beautification Start ──
@@ -466,7 +478,7 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
       return;
     }
 
-    await partialBeautifyCircuit(
+    const layoutResult = await partialBeautifyCircuit(
       validSelectedComponents,
       components,
       nets,
@@ -474,10 +486,19 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
       instanceToId,
       startingScope,
       () => !isStartingScopeRegistered(),
+      () => {
+        layoutMutated = true;
+      },
     );
 
     if (!isStartingScopeRegistered()) {
       console.warn("[partialBeautifyCircuit] Starting scope was replaced during layout, skipping verification");
+      return;
+    }
+
+    if (layoutResult?.status === "skipped") {
+      console.warn(`[partialBeautifyCircuit] Skipped: ${layoutResult.reason}`);
+      showMessage(`⚠️ Partial beautification skipped: ${layoutResult.reason}`, 4000);
       return;
     }
 
@@ -525,6 +546,11 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
     }
   } catch (err) {
     console.error("[partialBeautifyCircuit] Error:", err);
+    const errMsg = err instanceof Error ? err.message : String(err);
+    if (!isStartingScopeRegistered() || !layoutMutated) {
+      showError(`Partial Beautify Circuit failed: ${errMsg}`, 5000);
+      return;
+    }
     const restored = await restorePreBeautifyState({
       originalProject,
       nativeProjectBackup,
@@ -539,10 +565,7 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
     }
     // Show error for longer duration (5 seconds) so user can read it
     const suffix = restored ? "" : " (restoration failed)";
-    showError(
-      `Partial Beautify Circuit failed${suffix}: ${err instanceof Error ? err.message : String(err)}`,
-      5000,
-    );
+    showError(`Partial Beautify Circuit failed${suffix}: ${errMsg}`, 5000);
   } finally {
     // Release progress guard even if setup throws
     beautifyInProgress = false;

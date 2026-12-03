@@ -284,6 +284,8 @@ function getScopeAnnotations(scope: Scope): CVAnnotation[] {
   return annotations;
 }
 
+export type PartialBeautifyResult = { status: "applied" } | { status: "skipped"; reason: string };
+
 interface SpacePlan {
   safe: boolean;
   perComponentShift: Map<CVComponent, { dx: number; dy: number }>;
@@ -423,8 +425,11 @@ function planSpaceForSelection(
   }
 
   // ── Guard: refuse any shift that would create a NEW overlap ──
+  const originalBoxes = new Map<CVComponent, BoundingBox>();
   const proposedBoxes = new Map<CVComponent, BoundingBox>();
   for (const comp of unselectedComponents) {
+    const oBox = getComponentBox(comp);
+    originalBoxes.set(comp, oBox);
     const shift = perComponentShift.get(comp);
     const dx = shift ? shift.dx : 0;
     const dy = shift ? shift.dy : 0;
@@ -442,11 +447,15 @@ function planSpaceForSelection(
         return { safe: false, perComponentShift, dxLeft, dxRight, dyUp, dyDown };
       }
     }
-    // Must not overlap any other unselected component's proposed box.
+    // Must not overlap any other unselected component unless that pair already
+    // overlapped originally and neither component shifted into a new collision.
     for (const other of unselectedComponents) {
       if (other === comp) continue;
-      const oBox = proposedBoxes.get(other)!;
-      if (boxesOverlap(pBox, oBox)) {
+      const pOther = proposedBoxes.get(other)!;
+      if (
+        boxesOverlap(pBox, pOther) &&
+        !boxesOverlap(originalBoxes.get(comp)!, originalBoxes.get(other)!)
+      ) {
         return { safe: false, perComponentShift, dxLeft, dxRight, dyUp, dyDown };
       }
     }
@@ -900,14 +909,18 @@ function routeBoundaryNet(
       const x2 = b.absX();
       const y2 = b.absY();
       if (x1 === x2) {
-        const step = y2 > y1 ? GRID : -GRID;
-        for (let y = y1 + step; y !== y2; y += step) {
-          goalCells.set(cellIndex(ctx, Math.round(x1 / GRID), Math.round(y / GRID)), b);
+        const g1 = Math.round(y1 / GRID);
+        const g2 = Math.round(y2 / GRID);
+        const step = g2 > g1 ? 1 : -1;
+        for (let gy = g1 + step; step > 0 ? gy < g2 : gy > g2; gy += step) {
+          goalCells.set(cellIndex(ctx, Math.round(x1 / GRID), gy), b);
         }
       } else if (y1 === y2) {
-        const step = x2 > x1 ? GRID : -GRID;
-        for (let x = x1 + step; x !== x2; x += step) {
-          goalCells.set(cellIndex(ctx, Math.round(x / GRID), Math.round(y1 / GRID)), b);
+        const g1 = Math.round(x1 / GRID);
+        const g2 = Math.round(x2 / GRID);
+        const step = g2 > g1 ? 1 : -1;
+        for (let gx = g1 + step; step > 0 ? gx < g2 : gx > g2; gx += step) {
+          goalCells.set(cellIndex(ctx, gx, Math.round(y1 / GRID)), b);
         }
       }
     }
@@ -972,6 +985,73 @@ function collectStubBranch(
   return branch;
 }
 
+interface TopologySnapshot {
+  wireCount: number;
+  nodeCount: number;
+  portConnections: Map<Node, Node[]>;
+  componentPositions: Map<CVComponent, { x: number; y: number }>;
+}
+
+function captureTopologySnapshot(
+  scope: Scope,
+  selectedComponents: CVComponent[],
+  nets: CanonicalNet[],
+  selectedIds: Set<string>,
+  instanceMap: Map<string, ComponentInstance>,
+): TopologySnapshot {
+  const portConnections = new Map<Node, Node[]>();
+  const recordPort = (node: Node | null | undefined) => {
+    if (!node || portConnections.has(node)) return;
+    portConnections.set(node, [...(node.connections ?? [])]);
+  };
+
+  for (const inst of selectedComponents) {
+    for (const node of inst.nodeList ?? []) {
+      recordPort(node);
+    }
+  }
+  for (const net of nets) {
+    for (const conn of net.connections) {
+      const compId = conn.slice(0, conn.indexOf("."));
+      if (selectedIds.has(compId)) {
+        recordPort(resolvePortNode(conn, instanceMap));
+      }
+    }
+  }
+
+  const componentPositions = new Map<CVComponent, { x: number; y: number }>();
+  for (const inst of selectedComponents) {
+    componentPositions.set(inst, { x: inst.x, y: inst.y });
+  }
+
+  return {
+    wireCount: scope.wires?.length ?? 0,
+    nodeCount: scope.allNodes?.length ?? 0,
+    portConnections,
+    componentPositions,
+  };
+}
+
+function hasTopologyChanged(scope: Scope, snapshot: TopologySnapshot): boolean {
+  if ((scope.wires?.length ?? 0) !== snapshot.wireCount) return true;
+  if ((scope.allNodes?.length ?? 0) !== snapshot.nodeCount) return true;
+
+  for (const [inst, pos] of snapshot.componentPositions) {
+    if (inst.x !== pos.x || inst.y !== pos.y) return true;
+  }
+
+  for (const [port, savedConns] of snapshot.portConnections) {
+    if (port.deleted) return true;
+    const liveConns = port.connections ?? [];
+    if (liveConns.length !== savedConns.length) return true;
+    for (let i = 0; i < savedConns.length; i++) {
+      if (liveConns[i] !== savedConns[i] || liveConns[i]?.deleted) return true;
+    }
+  }
+
+  return false;
+}
+
 export async function partialBeautifyCircuit(
   selectedInstances: CVComponent[],
   components: CanonicalComponent[],
@@ -980,7 +1060,8 @@ export async function partialBeautifyCircuit(
   instanceToId: Map<ComponentInstance, string>,
   scope: Scope,
   shouldAbort?: () => boolean,
-): Promise<void> {
+  onBeforeMutate?: () => void,
+): Promise<PartialBeautifyResult> {
   // ── 1. Identify selected vs unselected canonical components ──────────────
   const selectedIds = new Set<string>();
   for (const inst of selectedInstances) {
@@ -993,7 +1074,9 @@ export async function partialBeautifyCircuit(
     .map((c) => instanceMap.get(c.id) as CVComponent | undefined)
     .filter((inst): inst is CVComponent => inst !== undefined);
 
-  if (selectedComponents.length === 0) return;
+  if (selectedComponents.length === 0) {
+    return { status: "skipped", reason: "No selected components to beautify." };
+  }
 
   const unselectedComponents: CVComponent[] = [];
   for (const comp of components) {
@@ -1083,6 +1166,14 @@ export async function partialBeautifyCircuit(
   }
 
   // ── 4. Run full ELK layout with virtual boundary I/O terminals ───────────
+  const topologySnapshot = captureTopologySnapshot(
+    scope,
+    selectedComponents,
+    nets,
+    selectedIds,
+    instanceMap,
+  );
+
   const { layout: elkLayout, virtualTerminalPositions } = await generateElkLayoutWithBoundaries(
     selectedCanonicalComponents,
     subgraphNets,
@@ -1090,7 +1181,12 @@ export async function partialBeautifyCircuit(
     virtualTerminals,
   );
 
-  if (shouldAbort?.()) return;
+  if (shouldAbort?.()) {
+    return { status: "skipped", reason: "Scope changed during layout." };
+  }
+  if (hasTopologyChanged(scope, topologySnapshot)) {
+    return { status: "skipped", reason: "Circuit was modified during layout." };
+  }
 
   // ── 5. Compute ELK bounding box, offset, and final obstacle-safe placements ─
   const elkComponentBoxes: BoundingBox[] = [];
@@ -1138,7 +1234,10 @@ export async function partialBeautifyCircuit(
       const clear = findClearPosition(inst, candX, candY, placedBoxes);
       if (!clear) {
         // No collision-free placement around locked obstacles: leave circuit unchanged.
-        return;
+        return {
+          status: "skipped",
+          reason: "Could not place components clear of locked obstacles.",
+        };
       }
       plannedPlacements.set(inst, clear);
       placedBoxes.push(getComponentBox(inst, clear.x, clear.y));
@@ -1146,7 +1245,10 @@ export async function partialBeautifyCircuit(
     } else if (anyNudged && placedBoxes.some((b) => boxesOverlap(candBox, b))) {
       const clear = findClearPosition(inst, candX, candY, placedBoxes);
       if (!clear) {
-        return;
+        return {
+          status: "skipped",
+          reason: "Could not place components clear of locked obstacles.",
+        };
       }
       plannedPlacements.set(inst, clear);
       placedBoxes.push(getComponentBox(inst, clear.x, clear.y));
@@ -1194,32 +1296,35 @@ export async function partialBeautifyCircuit(
       );
     });
     if (overlapsUnselected) {
-      return;
+      return {
+        status: "skipped",
+        reason: "Surrounding components could not move without overlapping.",
+      };
     }
   }
 
+  onBeforeMutate?.();
+
   // ── 6. Clean obsolete internal & boundary wires BEFORE moving ────────────
   // Capture full stub branches (single or multi-hop dead-end wire chains from a
-  // component port into intermediate nodes) before destructive cleanup so fallback
-  // routing can reconnect them to moved component ports.
+  // component port into intermediate nodes) before destructive cleanup — even
+  // when ELK routes the inter-port part of the net — so dangling branches are
+  // preserved and reconnected while old inter-port routes are still removed.
   const stubsByNet = new Map<string, Map<Node, Node>>(); // net.id -> entryStubNode -> portNode
   for (const net of internalNets) {
     const portNodes = net.connections
       .map((conn) => resolvePortNode(conn, instanceMap))
       .filter((n): n is Node => n !== null);
     const portSet = new Set(portNodes);
-    const hasElkRouting = elkLayout.intermediateNodes?.[net.id];
     const stubEntries = new Map<Node, Node>();
     const preserveNodes = new Set<Node>();
-    if (!hasElkRouting) {
-      for (const portNode of portNodes) {
-        for (const conn of portNode.connections ?? []) {
-          if (conn.type === 2 && !conn.deleted) {
-            const branch = collectStubBranch(conn, portNode, portSet);
-            if (branch) {
-              stubEntries.set(conn, portNode);
-              for (const n of branch) preserveNodes.add(n);
-            }
+    for (const portNode of portNodes) {
+      for (const conn of portNode.connections ?? []) {
+        if (conn.type === 2 && !conn.deleted) {
+          const branch = collectStubBranch(conn, portNode, portSet);
+          if (branch) {
+            stubEntries.set(conn, portNode);
+            for (const n of branch) preserveNodes.add(n);
           }
         }
       }
@@ -1319,32 +1424,34 @@ export async function partialBeautifyCircuit(
 
   // Fallback for internal nets that ELK routed directly (no intermediate bends) or mocked ELK.
   for (const net of internalNets) {
-    if (elkLayout.intermediateNodes?.[net.id]) continue;
-    const portNodes = net.connections
-      .map((conn) => resolvePortNode(conn, instanceMap))
-      .filter((n): n is Node => n !== null);
-
-    // Stub intermediates were captured before destructive cleanup (step 6) and
-    // preserved from deletion; reconnect them here to their moved component ports.
-    const stubIntermediates = stubsByNet.get(net.id) ?? new Map<Node, Node>();
-
+    const hasElkRouting = Boolean(elkLayout.intermediateNodes?.[net.id]);
     const netNodeMap = new Map<string, Node>();
-    for (let i = 1; i < portNodes.length; i++) {
-      connectOrthogonal(
-        scope,
-        portNodes[i - 1],
-        portNodes[i],
-        net.bitWidth,
-        netNodeMap,
-        touchedNodes,
-      );
+
+    if (!hasElkRouting) {
+      const portNodes = net.connections
+        .map((conn) => resolvePortNode(conn, instanceMap))
+        .filter((n): n is Node => n !== null);
+
+      for (let i = 1; i < portNodes.length; i++) {
+        connectOrthogonal(
+          scope,
+          portNodes[i - 1],
+          portNodes[i],
+          net.bitWidth,
+          netNodeMap,
+          touchedNodes,
+        );
+      }
     }
 
-    // Reconnect preserved stub intermediates to their moved component ports
-    for (const [stubNode, portNode] of stubIntermediates) {
-      if (!stubNode.deleted && !portNode.deleted) {
-        touchedNodes.add(stubNode);
-        connectOrthogonal(scope, portNode, stubNode, net.bitWidth, netNodeMap, touchedNodes);
+    // Reconnect preserved dangling stub branches for both ELK-routed and fallback nets.
+    const stubIntermediates = stubsByNet.get(net.id);
+    if (stubIntermediates) {
+      for (const [stubNode, portNode] of stubIntermediates) {
+        if (!stubNode.deleted && !portNode.deleted) {
+          touchedNodes.add(stubNode);
+          connectOrthogonal(scope, portNode, stubNode, net.bitWidth, netNodeMap, touchedNodes);
+        }
       }
     }
   }
@@ -1444,4 +1551,6 @@ export async function partialBeautifyCircuit(
   updateCanvasSet(true);
   updateSimulationSet(true);
   scheduleUpdate(1);
+
+  return { status: "applied" };
 }
