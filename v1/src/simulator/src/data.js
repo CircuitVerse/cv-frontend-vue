@@ -16,11 +16,13 @@ import { ExportProject } from '#/components/DialogBox/ExportProject.vue'
 import { ImportProject } from '#/components/DialogBox/ImportProject.vue'
 import { canonicaliseProject, canonicaliseScopeWithInstanceMap } from './data/canonical'
 import { importCanonical } from './data/importCanonical'
-import { scopeList } from './circuit'
+import { scopeList, switchCircuit } from './circuit'
 import { backUp, scheduleBackup } from './data/backupCircuit'
 import { simulationArea } from './simulationArea'
 import { syncTestbenchWithScope } from './testbench'
 import { partialBeautifyCircuit } from './data/partialBeautify'
+import { SimulatorStore } from '#/store/SimulatorStore/SimulatorStore'
+import { useProjectStore } from '#/store/projectStore'
 
 /** Safely unwrap scopeList whether it's a plain object or a Vue ref */
 function getScopeList() {
@@ -84,6 +86,13 @@ async function triggerBeautifyCircuit() {
     await triggerPartialBeautifyCircuit(selectedComponents);
     return;
   }
+  // The user explicitly selected something, but it contained no beautifiable
+  // circuit components (only Text/intermediate nodes). Do not silently fall
+  // through to a full-circuit beautify.
+  if (selected.length > 0) {
+    showMessage("Selection contains no circuit components to beautify.");
+    return;
+  }
 
   const scopes = Object.values(getScopeList());
   const activeCircuitId = String(globalScope.id);
@@ -102,6 +111,16 @@ async function triggerBeautifyCircuit() {
     ]),
   );
   let originalProject;
+  let nativeProjectBackup;
+  try {
+    nativeProjectBackup = captureNativeProjectBackup(scopes);
+  } catch (e) {
+    console.error("[beautifyCircuit] Failed to capture native project backup:", e);
+  }
+
+  // Acquire the beautify-in-progress guard so concurrent beautify calls cannot
+  // race with this full-circuit import/ELK pass.
+  beautifyInProgress = true;
 
   try {
     // Capture full-circuit undo snapshot BEFORE import (for undo/redo history)
@@ -218,55 +237,128 @@ async function triggerBeautifyCircuit() {
       console.error(`   Original: ${originalHash}`);
       console.error(`   After:    ${newHash}`);
 
-      // Restore using originalProject (captured before import)
-      if (originalProject) {
-        try {
-          const rollbackResult = await importCanonical(originalProject);
-          if (!rollbackResult.success) {
-            throw new Error(rollbackResult.errors.join("\n"));
-          }
-          for (const [id, state] of savedScopeState) {
-            const restoredScope = getScopeList()[id];
-            if (!restoredScope) continue;
-            restoredScope.backups = [...state.backups];
-            restoredScope.history = [...state.history];
-            restoredScope.testbenchData = state.testbenchData;
-          }
-          syncTestbenchWithScope(getScopeList()[activeCircuitId]);
-          // ── Progress: Restoration Succeeded ──
-          showError("❌ Test failed: logic integrity check failed — circuit restored");
-        } catch (rollbackError) {
-          console.error("[beautifyCircuit] Rollback failed:", rollbackError);
-          showError("❌ Test failed: logic integrity check failed — restoration failed");
-        }
-      } else {
+      const restored = await restorePreBeautifyState({
+        originalProject,
+        nativeProjectBackup,
+        savedScopeState,
+        targetFocusId: activeCircuitId,
+      });
+      if (restored) {
+        // ── Progress: Restoration Succeeded ──
         showError("❌ Test failed: logic integrity check failed — circuit restored");
+      } else {
+        showError("❌ Test failed: logic integrity check failed — restoration failed");
       }
     }
   } catch (err) {
     console.error("[beautifyCircuit] Error:", err);
-    if (originalProject) {
-      try {
-        const rollbackResult = await importCanonical(originalProject);
-        if (!rollbackResult.success) {
-          throw new Error(rollbackResult.errors.join("\n"));
-        }
-        for (const [id, state] of savedScopeState) {
-          const restoredScope = getScopeList()[id];
-          if (!restoredScope) continue;
-          restoredScope.backups = [...state.backups];
-          restoredScope.history = [...state.history];
-          restoredScope.testbenchData = state.testbenchData;
-        }
-        syncTestbenchWithScope(getScopeList()[activeCircuitId]);
-      } catch (rollbackError) {
-        console.error("[beautifyCircuit] Rollback failed:", rollbackError);
-      }
-    }
+    await restorePreBeautifyState({
+      originalProject,
+      nativeProjectBackup,
+      savedScopeState,
+      targetFocusId: activeCircuitId,
+    });
     showError(`Beautify Circuit failed: ${err instanceof Error ? err.message : String(err)}`);
   } finally {
     beautifyInProgress = false;
   }
+}
+
+/**
+ * Captures a serialized native CircuitVerse project backup in dependency order
+ * without prompting or mutating UI/store state.
+ */
+function captureNativeProjectBackup(scopes) {
+  const scopeById = new Map(scopes.map((s) => [String(s.id), s]));
+  const orderedScopes = [];
+  const visited = new Set();
+
+  function visit(id) {
+    if (visited.has(id)) return;
+    visited.add(id);
+    const scope = scopeById.get(id);
+    if (!scope) return;
+    const deps = typeof scope.getDependencies === "function" ? scope.getDependencies() : [];
+    for (const depId of deps) {
+      visit(String(depId));
+    }
+    orderedScopes.push(backUp(scope));
+  }
+
+  for (const id of scopeById.keys()) {
+    visit(id);
+  }
+
+  const simulatorStore = SimulatorStore();
+  const projectStore = useProjectStore();
+  return JSON.stringify({
+    name: projectStore.getProjectNameDefined ? projectStore.getProjectName.trim() : "Untitled",
+    timePeriod: simulationArea.timePeriod,
+    clockEnabled: simulationArea.clockEnabled,
+    focussedCircuit: String(globalScope.id),
+    orderedTabs: (simulatorStore.circuit_list || []).map((c) => String(c.id)),
+    scopes: orderedScopes,
+  });
+}
+
+function applySavedScopeState(savedScopeState) {
+  for (const [id, state] of savedScopeState) {
+    const restoredScope = getScopeList()[id];
+    if (!restoredScope) continue;
+    restoredScope.backups = [...state.backups];
+    restoredScope.history = [...state.history];
+    restoredScope.testbenchData = state.testbenchData;
+  }
+}
+
+/**
+ * Restores the entire project registry to its pre-beautification state.
+ * Falls back to native `load()` when `importCanonical` is unavailable or fails
+ * after resetting `scopeList`, avoiding partial/detached scope mutations.
+ */
+async function restorePreBeautifyState({
+  originalProject,
+  nativeProjectBackup,
+  savedScopeState,
+  targetFocusId,
+}) {
+  let restored = false;
+
+  if (originalProject) {
+    try {
+      const restoreResult = await importCanonical(originalProject);
+      if (!restoreResult.success) {
+        throw new Error(restoreResult.errors.join("\n"));
+      }
+      applySavedScopeState(savedScopeState);
+      restored = true;
+    } catch (restoreErr) {
+      console.error("[beautifyCircuit] Canonical project restore failed:", restoreErr);
+    }
+  }
+
+  if (!restored && nativeProjectBackup) {
+    try {
+      load(JSON.parse(nativeProjectBackup));
+      applySavedScopeState(savedScopeState);
+      restored = true;
+    } catch (fallbackErr) {
+      console.error("[beautifyCircuit] Native project restore failed:", fallbackErr);
+    }
+  }
+
+  if (restored) {
+    if (
+      targetFocusId &&
+      getScopeList()[targetFocusId] &&
+      String(globalScope?.id) !== String(targetFocusId)
+    ) {
+      switchCircuit(String(targetFocusId));
+    }
+    syncTestbenchWithScope(globalScope);
+  }
+
+  return restored;
 }
 
 /**
@@ -299,43 +391,53 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
   // Capture starting scope to bind partial beautify to this circuit
   const startingScope = globalScope;
   const startingScopeId = startingScope.id;
+  const isStartingScopeRegistered = () => getScopeList()[startingScopeId] === startingScope;
 
   // Enter protected try immediately after acquiring guard
   beautifyInProgress = true;
 
-  // ── Progress: Partial Beautification Start ──
-  showMessage("🎨 Partial Beautification started...");
-
-  // Snapshot FULL project canonical state for reliable restore (same as full beautify)
   let originalProject;
+  let nativeProjectBackup;
+  let preBackup;
+  let savedScopeState = new Map();
+
   try {
+    // ── Progress: Partial Beautification Start ──
+    showMessage("🎨 Partial Beautification started...");
+
+    // Snapshot before-state so the operation is undoable.
+    preBackup = JSON.stringify(backUp(startingScope));
+    if (startingScope.backups[startingScope.backups.length - 1] !== preBackup) {
+      startingScope.backups.push(preBackup);
+    }
+
+    // Save scope state (backups/history) and a native project backup for all scopes
+    // so rollback can always rebuild a clean, registered scopeList if importCanonical fails.
     const scopes = Object.values(getScopeList());
-    originalProject = await canonicaliseProject(scopes);
-    originalProject = JSON.parse(JSON.stringify(originalProject));
-  } catch (e) {
-    console.error("[partialBeautifyCircuit] Failed to capture original project:", e);
-  }
+    try {
+      nativeProjectBackup = captureNativeProjectBackup(scopes);
+    } catch (e) {
+      console.error("[partialBeautifyCircuit] Failed to capture native project backup:", e);
+    }
+    savedScopeState = new Map(
+      scopes.map((scope) => [
+        String(scope.id),
+        {
+          backups: [...scope.backups],
+          history: [...scope.history],
+          testbenchData: scope.testbenchData,
+        },
+      ]),
+    );
 
-  // Snapshot before-state so the operation is undoable.
-  const preBackup = JSON.stringify(backUp(startingScope));
-  if (startingScope.backups[startingScope.backups.length - 1] !== preBackup) {
-    startingScope.backups.push(preBackup);
-  }
+    // Snapshot FULL project canonical state for reliable restore (same as full beautify)
+    try {
+      originalProject = await canonicaliseProject(scopes);
+      originalProject = JSON.parse(JSON.stringify(originalProject));
+    } catch (e) {
+      console.error("[partialBeautifyCircuit] Failed to capture original project:", e);
+    }
 
-  // Save scope state (backups/history) for all scopes so rollback can restore undo/redo history.
-  const scopes = Object.values(getScopeList());
-  const savedScopeState = new Map(
-    scopes.map((scope) => [
-      String(scope.id),
-      {
-        backups: [...scope.backups],
-        history: [...scope.history],
-        testbenchData: scope.testbenchData,
-      },
-    ]),
-  );
-
-  try {
     const { canonicalScope, instanceMap, instanceToId } =
       await canonicaliseScopeWithInstanceMap(startingScope);
     const { netlist } = canonicalScope;
@@ -357,6 +459,13 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
     // ── Progress: Beautification in progress ──
     showMessage("🔧 Beautifying selected components...");
 
+    // Abort cleanly before mutating if startingScope was replaced/removed from
+    // scopeList. Benign tab focus changes keep startingScope registered and proceed.
+    if (!isStartingScopeRegistered()) {
+      console.warn("[partialBeautifyCircuit] Starting scope was replaced before layout, aborting");
+      return;
+    }
+
     await partialBeautifyCircuit(
       validSelectedComponents,
       components,
@@ -364,7 +473,13 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
       instanceMap,
       instanceToId,
       startingScope,
+      () => !isStartingScopeRegistered(),
     );
+
+    if (!isStartingScopeRegistered()) {
+      console.warn("[partialBeautifyCircuit] Starting scope was replaced during layout, skipping verification");
+      return;
+    }
 
     // ── Progress: Beautification Done ──
     showMessage("✅ Partial beautification done");
@@ -372,13 +487,11 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
     // ── Progress: Post-Beautification Test Run ──
     showMessage("🔬 Post-beautification logic integrity test running...");
 
-    // Verify we're still on the same scope
-    if (globalScope.id !== startingScopeId) {
-      console.error("[partialBeautifyCircuit] Scope changed during beautification, cancelling verification");
-      throw new Error("Scope switched during beautification");
-    }
-
     const { canonicalScope: newScope } = await canonicaliseScopeWithInstanceMap(startingScope);
+    if (!isStartingScopeRegistered()) {
+      console.warn("[partialBeautifyCircuit] Starting scope was replaced during verification, aborting");
+      return;
+    }
     const newHash = newScope.canonicalHash;
 
     if (newHash === originalHash) {
@@ -392,41 +505,13 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
       console.error(`   Original: ${originalHash}`);
       console.error(`   After:    ${newHash}`);
 
-      // Restore by re-importing the full original project (same as full beautify)
       console.log("🔄 [partialBeautifyCircuit] Reverting circuit to pre-beautification state...");
-      let restored = false;
-      try {
-        if (originalProject) {
-          const restoreResult = await importCanonical(originalProject);
-          if (!restoreResult.success) {
-            throw new Error(restoreResult.errors.join("\n"));
-          }
-          // Restore undo/redo history from saved scope state (importCanonical resets it)
-          for (const [id, state] of savedScopeState) {
-            const restoredScope = getScopeList()[id];
-            if (!restoredScope) continue;
-            restoredScope.backups = [...state.backups];
-            restoredScope.history = [...state.history];
-            restoredScope.testbenchData = state.testbenchData;
-          }
-          restored = true;
-          console.log("✅ [partialBeautifyCircuit] Circuit reverted successfully via full project re-import");
-        }
-      } catch (restoreErr) {
-        console.error("[partialBeautifyCircuit] Full project restore failed:", restoreErr);
-      }
-
-      if (!restored) {
-        // Fallback: try scope-level restore
-        try {
-          const restoreData = JSON.parse(preBackup);
-          const { loadScope } = await import('./data/load');
-          loadScope(startingScope, restoreData);
-          console.log("✅ [partialBeautifyCircuit] Circuit reverted successfully via scope restore");
-        } catch (restoreErr) {
-          console.error("[partialBeautifyCircuit] Scope restore failed:", restoreErr);
-        }
-      }
+      const restored = await restorePreBeautifyState({
+        originalProject,
+        nativeProjectBackup,
+        savedScopeState,
+        targetFocusId: String(globalScope?.id ?? startingScopeId),
+      });
 
       // Report restoration only after it succeeds
       if (restored) {
@@ -440,47 +525,24 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
     }
   } catch (err) {
     console.error("[partialBeautifyCircuit] Error:", err);
-    // If partial beautify throws, also try to revert using full project re-import
-    let restored = false;
-    if (originalProject) {
-      try {
-        const restoreResult = await importCanonical(originalProject);
-        if (!restoreResult.success) {
-          throw new Error(restoreResult.errors.join("\n"));
-        }
-        // Restore undo/redo history from saved scope state (importCanonical resets it)
-        for (const [id, state] of savedScopeState) {
-          const restoredScope = getScopeList()[id];
-          if (!restoredScope) continue;
-          restoredScope.backups = [...state.backups];
-          restoredScope.history = [...state.history];
-          restoredScope.testbenchData = state.testbenchData;
-        }
-        console.log("🔄 [partialBeautifyCircuit] Reverted after error via full project re-import");
-        restored = true;
-      } catch (restoreErr) {
-        console.error("[partialBeautifyCircuit] Restore failed:", restoreErr);
-      }
-    } else {
-      // Snapshot capture failed: fall back to scope-level restore from preBackup
-      try {
-        const restoreData = JSON.parse(preBackup);
-        const { loadScope } = await import("./data/load");
-        loadScope(startingScope, restoreData);
-        console.log("🔄 [partialBeautifyCircuit] Reverted after error via scope restore (no project snapshot)");
-        restored = true;
-      } catch (restoreErr) {
-        console.error("[partialBeautifyCircuit] Scope restore failed:", restoreErr);
-      }
-    }
-    if (!restored) {
-      // Last-resort: ensure at least the pre-backup exists so undo is possible
+    const restored = await restorePreBeautifyState({
+      originalProject,
+      nativeProjectBackup,
+      savedScopeState,
+      targetFocusId: String(globalScope?.id ?? startingScopeId),
+    });
+    if (!restored && preBackup && isStartingScopeRegistered()) {
+      // Last-resort: ensure at least the pre-backup exists on the registered scope so undo is possible
       if (startingScope.backups[startingScope.backups.length - 1] !== preBackup) {
         startingScope.backups.push(preBackup);
       }
     }
     // Show error for longer duration (5 seconds) so user can read it
-    showError(`Partial Beautify Circuit failed: ${err instanceof Error ? err.message : String(err)}`, 5000);
+    const suffix = restored ? "" : " (restoration failed)";
+    showError(
+      `Partial Beautify Circuit failed${suffix}: ${err instanceof Error ? err.message : String(err)}`,
+      5000,
+    );
   } finally {
     // Release progress guard even if setup throws
     beautifyInProgress = false;

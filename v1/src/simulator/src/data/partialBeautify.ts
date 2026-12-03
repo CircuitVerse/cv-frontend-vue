@@ -162,7 +162,7 @@ function connectOrthogonal(
   if (!bend.connections?.includes(nodeB)) bend.connect(nodeB);
 }
 
-function cleanInternalNet(scope: Scope, portNodes: Node[]): void {
+function cleanInternalNet(scope: Scope, portNodes: Node[], preserve: Set<Node> = new Set()): void {
   const netNodes = new Set<Node>(portNodes);
   const queue: Node[] = [...portNodes];
 
@@ -183,7 +183,7 @@ function cleanInternalNet(scope: Scope, portNodes: Node[]): void {
   }
 
   for (const node of netNodes) {
-    if (node.type === 2) {
+    if (node.type === 2 && !preserve.has(node)) {
       deleteIntermediateNode(scope, node);
     }
   }
@@ -284,23 +284,49 @@ function getScopeAnnotations(scope: Scope): CVAnnotation[] {
   return annotations;
 }
 
+interface SpacePlan {
+  safe: boolean;
+  perComponentShift: Map<CVComponent, { dx: number; dy: number }>;
+  dxLeft: number;
+  dxRight: number;
+  dyUp: number;
+  dyDown: number;
+}
+
 /**
- * Checks whether the newly laid-out selection collides with unselected components.
- * If free space already exists, moves nothing. Otherwise pushes surrounding
- * components, annotations, and intermediate wire nodes along orthogonal split planes.
+ * Re-routes any non-orthogonal wire segments (e.g. after split-plane shifts or
+ * when a locked/nudged component kept a position offset from ELK's bend nodes).
  */
-function makeSpaceForSelection(
-  scope: Scope,
+function repairDiagonalWires(scope: Scope, touchedNodes: Set<Node>): void {
+  for (const wire of (scope.wires ?? []).slice()) {
+    const a = wire.node1;
+    const b = wire.node2;
+    if (a.deleted || b.deleted) continue;
+    if (a.absX() !== b.absX() && a.absY() !== b.absY()) {
+      disconnectNodes(scope, a, b);
+      connectOrthogonal(scope, a, b, a.bitWidth, new Map(), touchedNodes);
+    }
+  }
+}
+
+/**
+ * Computes non-overlapping grid-aligned displacements for unselected components
+ * around `clearanceBox`. Reports `safe: false` if any proposed displacement would
+ * introduce a new overlap with `selectionBox`, a locked obstacle, or another
+ * unselected component.
+ */
+function planSpaceForSelection(
   selectedOldBox: BoundingBox,
-  newSelectionBox: BoundingBox,
+  selectionBox: BoundingBox,
+  clearanceBox: BoundingBox,
   unselectedComponents: CVComponent[],
-  touchedNodes: Set<Node>,
-): void {
+  stationaryObstacles: CVComponent[],
+): SpacePlan {
   const targetBox: BoundingBox = {
-    minX: newSelectionBox.minX - ROUTING_GUTTER,
-    maxX: newSelectionBox.maxX + ROUTING_GUTTER,
-    minY: newSelectionBox.minY - ROUTING_GUTTER,
-    maxY: newSelectionBox.maxY + ROUTING_GUTTER,
+    minX: clearanceBox.minX - ROUTING_GUTTER,
+    maxX: clearanceBox.maxX + ROUTING_GUTTER,
+    minY: clearanceBox.minY - ROUTING_GUTTER,
+    maxY: clearanceBox.maxY + ROUTING_GUTTER,
   };
 
   let dxLeft = 0;
@@ -348,32 +374,11 @@ function makeSpaceForSelection(
   dyUp = ceilGrid(dyUp);
   dyDown = ceilGrid(dyDown);
 
-  if (dxLeft === 0 && dxRight === 0 && dyUp === 0 && dyDown === 0) {
-    return; // Space already exists — keep surrounding circuit untouched.
-  }
-
-  // Determines the half-plane push for a point relative to the old selection box.
-  // Points on the left side get pushed left by dxLeft, right side by dxRight,
-  // top side pushed up by dyUp (negative), bottom side pushed down by dyDown (positive).
-  function shiftForPoint(x: number, y: number): { dx: number; dy: number } {
-    let dx = 0;
-    let dy = 0;
-    if (x <= selectedOldBox.minX + GRID) {
-      dx = -dxLeft;
-    } else if (x >= selectedOldBox.maxX - GRID) {
-      dx = dxRight;
-    }
-    if (y <= selectedOldBox.minY + GRID) {
-      dy = -dyUp;
-    } else if (y >= selectedOldBox.maxY - GRID) {
-      dy = dyDown;
-    }
-    return { dx, dy };
-  }
-
-  // For components that fell in the min-penetration branch, apply their own push direction
-  // rather than a global half-plane shift. Store per-component displacement.
   const perComponentShift = new Map<CVComponent, { dx: number; dy: number }>();
+
+  if (dxLeft === 0 && dxRight === 0 && dyUp === 0 && dyDown === 0) {
+    return { safe: true, perComponentShift, dxLeft, dxRight, dyUp, dyDown };
+  }
 
   for (const comp of unselectedComponents) {
     const uBox = getComponentBox(comp);
@@ -414,10 +419,73 @@ function makeSpaceForSelection(
   }
 
   if (perComponentShift.size === 0) {
-    return; // No components to shift
+    return { safe: true, perComponentShift, dxLeft, dxRight, dyUp, dyDown };
   }
 
-  // Shift unselected components using their own displacement
+  // ── Guard: refuse any shift that would create a NEW overlap ──
+  const proposedBoxes = new Map<CVComponent, BoundingBox>();
+  for (const comp of unselectedComponents) {
+    const shift = perComponentShift.get(comp);
+    const dx = shift ? shift.dx : 0;
+    const dy = shift ? shift.dy : 0;
+    proposedBoxes.set(comp, getComponentBox(comp, comp.x + dx, comp.y + dy));
+  }
+  for (const comp of unselectedComponents) {
+    const pBox = proposedBoxes.get(comp)!;
+    // Must not overlap the selection's new location.
+    if (boxesOverlap(pBox, selectionBox)) {
+      return { safe: false, perComponentShift, dxLeft, dxRight, dyUp, dyDown };
+    }
+    // Must not overlap any stationary (locked) obstacle.
+    for (const locked of stationaryObstacles) {
+      if (boxesOverlap(pBox, getComponentBox(locked))) {
+        return { safe: false, perComponentShift, dxLeft, dxRight, dyUp, dyDown };
+      }
+    }
+    // Must not overlap any other unselected component's proposed box.
+    for (const other of unselectedComponents) {
+      if (other === comp) continue;
+      const oBox = proposedBoxes.get(other)!;
+      if (boxesOverlap(pBox, oBox)) {
+        return { safe: false, perComponentShift, dxLeft, dxRight, dyUp, dyDown };
+      }
+    }
+  }
+
+  return { safe: true, perComponentShift, dxLeft, dxRight, dyUp, dyDown };
+}
+
+/**
+ * Applies a validated `SpacePlan` to unselected components, annotations, and
+ * surviving unselected intermediate wire nodes, then repairs any straddling wires.
+ */
+function applySpacePlan(
+  scope: Scope,
+  selectedOldBox: BoundingBox,
+  plan: SpacePlan,
+  unselectedComponents: CVComponent[],
+  touchedNodes: Set<Node>,
+): void {
+  if (!plan.safe || plan.perComponentShift.size === 0) return;
+
+  const { dxLeft, dxRight, dyUp, dyDown, perComponentShift } = plan;
+
+  function shiftForPoint(x: number, y: number): { dx: number; dy: number } {
+    let dx = 0;
+    let dy = 0;
+    if (x <= selectedOldBox.minX + GRID) {
+      dx = -dxLeft;
+    } else if (x >= selectedOldBox.maxX - GRID) {
+      dx = dxRight;
+    }
+    if (y <= selectedOldBox.minY + GRID) {
+      dy = -dyUp;
+    } else if (y >= selectedOldBox.maxY - GRID) {
+      dy = dyDown;
+    }
+    return { dx, dy };
+  }
+
   for (const comp of unselectedComponents) {
     const shift = perComponentShift.get(comp);
     if (shift) {
@@ -427,7 +495,6 @@ function makeSpaceForSelection(
     }
   }
 
-  // Shift annotations along the same half-planes.
   for (const ann of getScopeAnnotations(scope)) {
     const { dx, dy } = shiftForPoint(ann.x, ann.y);
     if (dx !== 0 || dy !== 0) {
@@ -437,7 +504,6 @@ function makeSpaceForSelection(
     }
   }
 
-  // Shift surviving unselected intermediate wire nodes (internal selected nets are already deleted).
   for (const node of scope.allNodes ?? []) {
     if (node.type !== 2 || node.deleted) continue;
     const { dx, dy } = shiftForPoint(node.x, node.y);
@@ -447,17 +513,7 @@ function makeSpaceForSelection(
     }
   }
 
-  // Guard: if any unselected port straddled splitX/splitY relative to its parent component center,
-  // repair that specific wire orthogonally so zero diagonal segments ever remain.
-  for (const wire of (scope.wires ?? []).slice()) {
-    const a = wire.node1;
-    const b = wire.node2;
-    if (a.deleted || b.deleted) continue;
-    if (a.absX() !== b.absX() && a.absY() !== b.absY()) {
-      disconnectNodes(scope, a, b);
-      connectOrthogonal(scope, a, b, a.bitWidth, new Map(), touchedNodes);
-    }
-  }
+  repairDiagonalWires(scope, touchedNodes);
 }
 
 // ── Obstacle-Aware Orthogonal Grid A* Boundary Router ──────────────────────
@@ -570,11 +626,13 @@ function buildGridRouterContext(
   scope: Scope,
   newSelectionBox: BoundingBox,
   unselectedComponents: CVComponent[],
+  stationaryObstacles: CVComponent[],
   boundaryAnchors: Node[],
   boundaryTargets: Node[],
 ): GridRouterContext {
   const boxes: BoundingBox[] = [newSelectionBox];
   for (const comp of unselectedComponents) boxes.push(getComponentBox(comp));
+  for (const comp of stationaryObstacles) boxes.push(getComponentBox(comp));
 
   const bounds = unionBoxes(boxes);
   for (const node of [...boundaryAnchors, ...boundaryTargets]) {
@@ -600,9 +658,13 @@ function buildGridRouterContext(
     occupiedV: new Set(),
   };
 
-  // Block the interior of the newly laid-out selection box and every unselected component.
+  // Block the interior of the newly laid-out selection box, every unselected
+  // component, and every stationary (locked) obstacle so routing avoids them.
   markBoxBlocked(ctx, newSelectionBox);
   for (const comp of unselectedComponents) {
+    markBoxBlocked(ctx, getComponentBox(comp));
+  }
+  for (const comp of stationaryObstacles) {
     markBoxBlocked(ctx, getComponentBox(comp));
   }
 
@@ -808,7 +870,11 @@ function routeBoundaryNet(
     }
 
     // Check if reachedNode is already part of an existing trunk (allows later fan-out to join straight trunks)
-    const reachedCell = cellIndex(ctx, Math.round(route.reachedNode.absX() / GRID), Math.round(route.reachedNode.absY() / GRID));
+    const reachedCell = cellIndex(
+      ctx,
+      Math.round(route.reachedNode.absX() / GRID),
+      Math.round(route.reachedNode.absY() / GRID),
+    );
     const existingTrunkNode = goalCells.get(reachedCell);
     if (existingTrunkNode && existingTrunkNode !== route.reachedNode) {
       // Join existing trunk instead of creating parallel wire
@@ -855,6 +921,57 @@ function routeBoundaryNet(
 
 // ── Main Entry Point ───────────────────────────────────────────────────────
 
+function findClearPosition(
+  inst: CVComponent,
+  candX: number,
+  candY: number,
+  obstacles: BoundingBox[],
+): { x: number; y: number } | null {
+  const initialBox = getComponentBox(inst, candX, candY);
+  if (!obstacles.some((obs) => boxesOverlap(initialBox, obs))) {
+    return { x: candX, y: candY };
+  }
+
+  for (let radius = GRID; radius <= 300; radius += GRID) {
+    for (let dx = -radius; dx <= radius; dx += GRID) {
+      const rem = radius - Math.abs(dx);
+      const dyCandidates = rem === 0 ? [0] : [-rem, rem];
+      for (const dy of dyCandidates) {
+        const nx = candX + dx;
+        const ny = candY + dy;
+        const box = getComponentBox(inst, nx, ny);
+        if (!obstacles.some((obs) => boxesOverlap(box, obs))) {
+          return { x: nx, y: ny };
+        }
+      }
+    }
+  }
+  return null;
+}
+
+function collectStubBranch(
+  startIntermediate: Node,
+  originPort: Node,
+  portSet: Set<Node>,
+): Set<Node> | null {
+  const branch = new Set<Node>([startIntermediate]);
+  const queue: Node[] = [startIntermediate];
+  while (queue.length > 0) {
+    const curr = queue.shift()!;
+    for (const nb of curr.connections ?? []) {
+      if (nb === originPort || nb.deleted) continue;
+      if (nb.type !== 2 || portSet.has(nb)) {
+        return null;
+      }
+      if (!branch.has(nb)) {
+        branch.add(nb);
+        queue.push(nb);
+      }
+    }
+  }
+  return branch;
+}
+
 export async function partialBeautifyCircuit(
   selectedInstances: CVComponent[],
   components: CanonicalComponent[],
@@ -862,6 +979,7 @@ export async function partialBeautifyCircuit(
   instanceMap: Map<string, ComponentInstance>,
   instanceToId: Map<ComponentInstance, string>,
   scope: Scope,
+  shouldAbort?: () => boolean,
 ): Promise<void> {
   // ── 1. Identify selected vs unselected canonical components ──────────────
   const selectedIds = new Set<string>();
@@ -883,6 +1001,11 @@ export async function partialBeautifyCircuit(
     const inst = instanceMap.get(comp.id) as CVComponent | undefined;
     if (inst) unselectedComponents.push(inst);
   }
+  // Stationary (locked) selected components keep their current positions and act
+  // as immovable obstacles for space-making and routing.
+  const stationaryObstacles: CVComponent[] = selectedComponents.filter(
+    (inst) => inst.isPositionLocked,
+  );
 
   // ── 2. Record true pre-beautify bounding box & centroid ──────────────────
   const selectedOldBox = unionBoxes(selectedComponents.map((inst) => getComponentBox(inst)));
@@ -967,7 +1090,9 @@ export async function partialBeautifyCircuit(
     virtualTerminals,
   );
 
-  // ── 5. Compute ELK bounding box & translation offset ─────────────────────
+  if (shouldAbort?.()) return;
+
+  // ── 5. Compute ELK bounding box, offset, and final obstacle-safe placements ─
   const elkComponentBoxes: BoundingBox[] = [];
   for (const comp of selectedCanonicalComponents) {
     const inst = instanceMap.get(comp.id) as CVComponent | undefined;
@@ -987,14 +1112,61 @@ export async function partialBeautifyCircuit(
     y: snap(centerBefore.y - centerAfter.y),
   };
 
-  const newSelectionBox: BoundingBox = {
-    minX: elkBox.minX + offset.x,
-    maxX: elkBox.maxX + offset.x,
-    minY: elkBox.minY + offset.y,
-    maxY: elkBox.maxY + offset.y,
-  };
+  // Resolve final candidate positions upfront, keeping locked components at
+  // their real positions and nudging any unlocked component that would land on
+  // a stationary (locked) obstacle before any wires are deleted.
+  const lockedBoxes = stationaryObstacles.map((locked) => getComponentBox(locked));
+  const placedBoxes: BoundingBox[] = [...lockedBoxes];
+  const plannedPlacements = new Map<CVComponent, { x: number; y: number }>();
+  let anyNudged = false;
 
-  const clearanceBox: BoundingBox = { ...newSelectionBox };
+  for (const comp of selectedCanonicalComponents) {
+    const inst = instanceMap.get(comp.id) as CVComponent | undefined;
+    const pos = elkLayout[comp.id] as CanonicalComponentPosition | undefined;
+    if (!inst || !pos) continue;
+
+    if (inst.isPositionLocked) {
+      plannedPlacements.set(inst, { x: inst.x, y: inst.y });
+      continue;
+    }
+
+    const candX = pos.x + offset.x;
+    const candY = pos.y + offset.y;
+    const candBox = getComponentBox(inst, candX, candY);
+
+    if (stationaryObstacles.length > 0 && lockedBoxes.some((b) => boxesOverlap(candBox, b))) {
+      const clear = findClearPosition(inst, candX, candY, placedBoxes);
+      if (!clear) {
+        // No collision-free placement around locked obstacles: leave circuit unchanged.
+        return;
+      }
+      plannedPlacements.set(inst, clear);
+      placedBoxes.push(getComponentBox(inst, clear.x, clear.y));
+      anyNudged = true;
+    } else if (anyNudged && placedBoxes.some((b) => boxesOverlap(candBox, b))) {
+      const clear = findClearPosition(inst, candX, candY, placedBoxes);
+      if (!clear) {
+        return;
+      }
+      plannedPlacements.set(inst, clear);
+      placedBoxes.push(getComponentBox(inst, clear.x, clear.y));
+    } else {
+      plannedPlacements.set(inst, { x: candX, y: candY });
+      placedBoxes.push(getComponentBox(inst, candX, candY));
+    }
+  }
+
+  const actualSelectionBox =
+    placedBoxes.length > 0
+      ? unionBoxes(placedBoxes)
+      : {
+          minX: elkBox.minX + offset.x,
+          maxX: elkBox.maxX + offset.x,
+          minY: elkBox.minY + offset.y,
+          maxY: elkBox.maxY + offset.y,
+        };
+
+  const clearanceBox: BoundingBox = { ...actualSelectionBox };
   for (const pt of virtualTerminalPositions.values()) {
     const vx = pt.x + offset.x;
     const vy = pt.y + offset.y;
@@ -1004,12 +1176,56 @@ export async function partialBeautifyCircuit(
     clearanceBox.maxY = Math.max(clearanceBox.maxY, vy);
   }
 
+  // Validate space-making BEFORE mutating any wires or components. If shifting
+  // surrounding components would create a new overlap AND the planned selection
+  // overlaps an unselected component, abort cleanly leaving the circuit untouched.
+  const spacePlan = planSpaceForSelection(
+    selectedOldBox,
+    actualSelectionBox,
+    clearanceBox,
+    unselectedComponents,
+    stationaryObstacles,
+  );
+  if (!spacePlan.safe) {
+    const overlapsUnselected = unselectedComponents.some((u) => {
+      const uBox = getComponentBox(u);
+      return Array.from(plannedPlacements.entries()).some(([inst, pt]) =>
+        boxesOverlap(getComponentBox(inst, pt.x, pt.y), uBox),
+      );
+    });
+    if (overlapsUnselected) {
+      return;
+    }
+  }
+
   // ── 6. Clean obsolete internal & boundary wires BEFORE moving ────────────
+  // Capture full stub branches (single or multi-hop dead-end wire chains from a
+  // component port into intermediate nodes) before destructive cleanup so fallback
+  // routing can reconnect them to moved component ports.
+  const stubsByNet = new Map<string, Map<Node, Node>>(); // net.id -> entryStubNode -> portNode
   for (const net of internalNets) {
     const portNodes = net.connections
       .map((conn) => resolvePortNode(conn, instanceMap))
       .filter((n): n is Node => n !== null);
-    cleanInternalNet(scope, portNodes);
+    const portSet = new Set(portNodes);
+    const hasElkRouting = elkLayout.intermediateNodes?.[net.id];
+    const stubEntries = new Map<Node, Node>();
+    const preserveNodes = new Set<Node>();
+    if (!hasElkRouting) {
+      for (const portNode of portNodes) {
+        for (const conn of portNode.connections ?? []) {
+          if (conn.type === 2 && !conn.deleted) {
+            const branch = collectStubBranch(conn, portNode, portSet);
+            if (branch) {
+              stubEntries.set(conn, portNode);
+              for (const n of branch) preserveNodes.add(n);
+            }
+          }
+        }
+      }
+    }
+    cleanInternalNet(scope, portNodes, preserveNodes);
+    if (stubEntries.size > 0) stubsByNet.set(net.id, stubEntries);
   }
 
   type BoundaryInfo = {
@@ -1042,21 +1258,13 @@ export async function partialBeautifyCircuit(
   }
 
   // ── 7. Make space in surrounding circuit if colliding ────────────────────
-  makeSpaceForSelection(scope, selectedOldBox, clearanceBox, unselectedComponents, touchedNodes);
+  applySpacePlan(scope, selectedOldBox, spacePlan, unselectedComponents, touchedNodes);
 
-  // ── 8. Place selected components at translated ELK coordinates ───────────
-  for (const comp of selectedCanonicalComponents) {
-    const inst = instanceMap.get(comp.id) as CVComponent | undefined;
-    const pos = elkLayout[comp.id] as CanonicalComponentPosition | undefined;
-    if (!inst || !pos) continue;
-
-    // Keep locked components at their original positions
-    if (inst.isPositionLocked) {
-      continue;
-    }
-
-    inst.x = pos.x + offset.x;
-    inst.y = pos.y + offset.y;
+  // ── 8. Place selected components at resolved coordinates ─────────────────
+  for (const [inst, target] of plannedPlacements) {
+    if (inst.isPositionLocked) continue;
+    inst.x = target.x;
+    inst.y = target.y;
     inst.update?.();
   }
 
@@ -1101,6 +1309,12 @@ export async function partialBeautifyCircuit(
         }
       }
     }
+
+    // If any selected component stayed stationary (locked) or was nudged away
+    // from ELK's target, repair any diagonal segment to its moved/locked ports.
+    if (stationaryObstacles.length > 0 || anyNudged) {
+      repairDiagonalWires(scope, touchedNodes);
+    }
   }
 
   // Fallback for internal nets that ELK routed directly (no intermediate bends) or mocked ELK.
@@ -1110,17 +1324,9 @@ export async function partialBeautifyCircuit(
       .map((conn) => resolvePortNode(conn, instanceMap))
       .filter((n): n is Node => n !== null);
 
-    // Preserve wires with only one component port (stubs ending at intermediate nodes).
-    // Find intermediate nodes connected to the selected component ports and preserve their routing.
-    const stubIntermediates = new Map<Node, Node>(); // stubNode -> connectedPort
-    for (const portNode of portNodes) {
-      for (const conn of portNode.connections ?? []) {
-        if (conn.type === 2 && !conn.deleted) {
-          // This is a stub ending at an intermediate node
-          stubIntermediates.set(conn, portNode);
-        }
-      }
-    }
+    // Stub intermediates were captured before destructive cleanup (step 6) and
+    // preserved from deletion; reconnect them here to their moved component ports.
+    const stubIntermediates = stubsByNet.get(net.id) ?? new Map<Node, Node>();
 
     const netNodeMap = new Map<string, Node>();
     for (let i = 1; i < portNodes.length; i++) {
@@ -1137,6 +1343,7 @@ export async function partialBeautifyCircuit(
     // Reconnect preserved stub intermediates to their moved component ports
     for (const [stubNode, portNode] of stubIntermediates) {
       if (!stubNode.deleted && !portNode.deleted) {
+        touchedNodes.add(stubNode);
         connectOrthogonal(scope, portNode, stubNode, net.bitWidth, netNodeMap, touchedNodes);
       }
     }
@@ -1156,33 +1363,34 @@ export async function partialBeautifyCircuit(
 
     const routerCtx = buildGridRouterContext(
       scope,
-      newSelectionBox,
+      actualSelectionBox,
       unselectedComponents,
+      stationaryObstacles,
       allAnchors,
       allTargets,
     );
 
     for (const { net, anchors, selectedPorts } of boundaryInfos) {
-    const perimeter = perimeterNodeByNet.get(net.id);
+      const perimeter = perimeterNodeByNet.get(net.id);
 
-    // If ELK returned no intermediate routing (e.g. unit-test FakeELK), ensure multiple selected ports connect.
-    if (!perimeter && selectedPorts.length > 1) {
-      const netNodeMap = new Map<string, Node>();
-      for (let i = 1; i < selectedPorts.length; i++) {
-        connectOrthogonal(
-          scope,
-          selectedPorts[i - 1],
-          selectedPorts[i],
-          net.bitWidth,
-          netNodeMap,
-          touchedNodes,
-        );
+      // If ELK returned no intermediate routing (e.g. unit-test FakeELK), ensure multiple selected ports connect.
+      if (!perimeter && selectedPorts.length > 1) {
+        const netNodeMap = new Map<string, Node>();
+        for (let i = 1; i < selectedPorts.length; i++) {
+          connectOrthogonal(
+            scope,
+            selectedPorts[i - 1],
+            selectedPorts[i],
+            net.bitWidth,
+            netNodeMap,
+            touchedNodes,
+          );
+        }
       }
-    }
 
-    const targets = perimeter ? [perimeter] : selectedPorts;
-    routeBoundaryNet(scope, routerCtx, anchors, targets, net.bitWidth, touchedNodes);
-  }
+      const targets = perimeter ? [perimeter] : selectedPorts;
+      routeBoundaryNet(scope, routerCtx, anchors, targets, net.bitWidth, touchedNodes);
+    }
   }
 
   // ── 11. Scoped collinear merge (touched/new nodes only) ──────────────────

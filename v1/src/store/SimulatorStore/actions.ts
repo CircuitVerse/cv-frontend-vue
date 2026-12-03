@@ -10,12 +10,10 @@ export const useActions = defineStore("simulatorStore.actions", () => {
 
   function showMessage(message: string, type: "error" | "success", duration?: number) {
     const id = ++messageIdCounter;
-    const entry = { id, message, type };
-
     if (type === "error") {
-      state.errorMessages.push(entry);
+      state.errorMessages.push({ id, message, type: "error" });
     } else {
-      state.successMessages.push(entry);
+      state.successMessages.push({ id, message, type: "success" });
     }
 
     const timeout = duration ?? (type === "error" ? 1500 : 2500);
