@@ -308,9 +308,6 @@ function makeSpaceForSelection(
   let dyUp = 0;
   let dyDown = 0;
 
-  const splitX = (selectedOldBox.minX + selectedOldBox.maxX) / 2;
-  const splitY = (selectedOldBox.minY + selectedOldBox.maxY) / 2;
-
   for (const comp of unselectedComponents) {
     const uBox = getComponentBox(comp);
     if (!boxesOverlap(uBox, targetBox)) continue;
