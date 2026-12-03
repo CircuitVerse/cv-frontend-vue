@@ -576,15 +576,19 @@ describe('setup regression tests', () => {
 
         dragSliderTo(20);
         load(dataNoFocus);
-        expect(globalScope.scale).toBeLessThan(0.95);
-        const expectedNoFocus = String(Math.max(0, Math.min(35, Math.round((globalScope.scale - 0.5) * 10))));
-        expect(expectedNoFocus).not.toBe('5');
-        expect(getSlider().value).toBe(expectedNoFocus);
+        const fittedScale = globalScope.scale;
+        expect(fittedScale).toBeLessThan(0.95);
+        const expectedFittedLevel = String(Math.max(0, Math.min(35, Math.round((fittedScale - 0.5) * 10))));
+        expect(expectedFittedLevel).not.toBe('5');
+        expect(getSlider().value).toBe(expectedFittedLevel);
 
         const dataWithFocus = JSON.parse(JSON.stringify(dataNoFocus));
         dataWithFocus.focussedCircuit = String(dataWithFocus.scopes[0].id);
         dragSliderTo(20);
         load(dataWithFocus);
-        expect(getSlider().value).toBe(String(Math.max(0, Math.min(35, Math.round((globalScope.scale - 0.5) * 10)))));
+        expect(globalScope.scale).toBeCloseTo(fittedScale, 5);
+        expect(globalScope.scale).not.toBeCloseTo(2.5, 5);
+        expect(globalScope.scale).not.toBeCloseTo(1, 5);
+        expect(getSlider().value).toBe(expectedFittedLevel);
     });
 });

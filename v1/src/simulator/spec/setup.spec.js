@@ -485,13 +485,13 @@ describe('setup regression tests (v1)', () => {
         expectZoom(5, 1.0);
 
         const zoomMod = await import('../src/commands/zoom');
-        if (typeof zoomMod.setCurLevel === 'function' && zoomMod.zoomLevel) {
-            zoomMod.zoomLevel.value = 10;
-            zoomMod.setCurLevel(35);
-            await nextTick();
-            await clickPlus();
-            expectZoom(6, 1.1);
-        }
+        expect(typeof zoomMod.setCurLevel).toBe('function');
+        expect(zoomMod.zoomLevel).toBeDefined();
+        zoomMod.zoomLevel.value = 10;
+        zoomMod.setCurLevel(35);
+        await nextTick();
+        await clickPlus();
+        expectZoom(6, 1.1);
     });
 
     test('clamped + from sub-minimum fitted scale 0.2 reconciles slider, and fractional endpoints 3.96/0.54 complete final step', async () => {
@@ -556,17 +556,21 @@ describe('setup regression tests (v1)', () => {
         await dragSliderTo(20);
         load(dataNoFocus);
         await nextTick();
-        expect(globalScope.scale).toBeLessThan(0.95);
-        const expectedNoFocus = String(Math.max(0, Math.min(35, Math.round((globalScope.scale - 0.5) * 10))));
-        expect(expectedNoFocus).not.toBe('5');
-        expect(getSlider().value).toBe(expectedNoFocus);
+        const fittedScale = globalScope.scale;
+        expect(fittedScale).toBeLessThan(0.95);
+        const expectedFittedLevel = String(Math.max(0, Math.min(35, Math.round((fittedScale - 0.5) * 10))));
+        expect(expectedFittedLevel).not.toBe('5');
+        expect(getSlider().value).toBe(expectedFittedLevel);
 
         const dataWithFocus = JSON.parse(JSON.stringify(dataNoFocus));
         dataWithFocus.focussedCircuit = String(dataWithFocus.scopes[0].id);
         await dragSliderTo(20);
         load(dataWithFocus);
         await nextTick();
-        expect(getSlider().value).toBe(String(Math.max(0, Math.min(35, Math.round((globalScope.scale - 0.5) * 10)))));
+        expect(globalScope.scale).toBeCloseTo(fittedScale, 5);
+        expect(globalScope.scale).not.toBeCloseTo(2.5, 5);
+        expect(globalScope.scale).not.toBeCloseTo(1, 5);
+        expect(getSlider().value).toBe(expectedFittedLevel);
     });
 
     test('ZoomControls cold-mount at DPR 2 updates maxZoomLevel to 75 before setup()', async () => {
