@@ -392,7 +392,7 @@ describe('setup regression tests (v1)', () => {
         expect(getSlider().value).toBe('8');
     });
 
-    test('DPR 2 supports full [0.5, 8.0] range and wheel sync, while lightMode enforces DPR 1 limits', async () => {
+    test('DPR 2 supports full [0.5, 8.0] range and wheel sync, while lightMode enforces DPR 1 limits after setup()', async () => {
         await reloadAtDpr2();
         const slider = getSlider();
         expect(slider.max).toBe('75');
@@ -501,6 +501,15 @@ describe('setup regression tests (v1)', () => {
         expectZoom(0, 0.5);
         await clickPlusTimes(35);
         expectZoom(35, 4.0);
+
+        await dragSliderTo(0);
+        globalScope.scale = 0.2;
+        await dragSliderTo(35);
+        expectZoom(35, 4.0);
+
+        await dragSliderTo(5);
+        await dragSliderTo(6);
+        expectZoom(6, 1.1);
 
         await dragSliderTo(35);
         globalScope.scale = 3.96;

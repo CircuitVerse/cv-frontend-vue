@@ -23,16 +23,15 @@ import {
   zoomLevel,
   maxZoomLevel,
   getMaxZoomLevel,
-  getCurLevel,
   syncLevelFromScale,
   increment,
   decrement,
 } from "../../../simulator/src/commands/zoom";
 
 const onSliderChange = () => {
-  const changeInScale = zoomLevel.value - getCurLevel();
+  const delta = Math.round((0.5 + zoomLevel.value * 0.1 - globalScope.scale) * 10) / 10;
   updateCanvasSet(true);
-  changeScale(changeInScale * 0.1, "zoomButton", "zoomButton", 3);
+  changeScale(delta, "zoomButton", "zoomButton", 3);
   gridUpdateSet(true);
   syncLevelFromScale();
 };
