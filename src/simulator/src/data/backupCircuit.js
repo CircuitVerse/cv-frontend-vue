@@ -69,14 +69,46 @@ export function backUp(scope = globalScope) {
     return data
 }
 
+/**
+ * Check whether two backups differ only in the circuit name or the attached test, which undo
+ * and redo keep as they are
+ * @param {string} backup - latest backup
+ * @param {Object} data - current backup data
+ * @return {boolean}
+ * @category data
+ */
+function sameCircuit(backup, data) {
+    const latest = JSON.parse(backup)
+    return (
+        JSON.stringify({
+            ...data,
+            name: latest.name,
+            testbenchData: latest.testbenchData,
+        }) === backup
+    )
+}
+
+// Name and attached test in each scope's latest backup, so ordinary edits skip sameCircuit
+const latestMeta = new WeakMap()
+
 export function scheduleBackup(scope = globalScope) {
-    var backup = JSON.stringify(backUp(scope))
-    if (
-        scope.backups.length === 0 ||
-        scope.backups[scope.backups.length - 1] !== backup
-    ) {
-        scope.backups.push(backup)
-        scope.history = []
+    const data = backUp(scope)
+    var backup = JSON.stringify(data)
+    const latest = scope.backups[scope.backups.length - 1]
+    if (latest !== backup) {
+        const meta = JSON.stringify([data.name, data.testbenchData])
+        if (
+            latest !== undefined &&
+            latestMeta.get(scope) !== meta &&
+            sameCircuit(latest, data)
+        ) {
+            // Not an undo step of its own, since undoing it would change nothing visible
+            scope.backups[scope.backups.length - 1] = backup
+        } else {
+            scope.backups.push(backup)
+            scope.history = []
+        }
+        latestMeta.set(scope, meta)
         scope.timeStamp = new Date().getTime()
         projectSavedSet(false)
     }

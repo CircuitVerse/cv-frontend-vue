@@ -3,6 +3,7 @@ import { setup } from '../src/setup';
 import load from '../src/data/load';
 import gatesCircuitData from './circuits/gates-circuitdata.json';
 import decoderCircuitData from './circuits/Decoders-plexers-circuitdata.json';
+import subCircuitData from './circuits/subCircuit-circuitdata.json';
 import { checkIfBackup, scheduleBackup } from '../src/data/backupCircuit';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
@@ -15,7 +16,11 @@ import {
     recoverProject,
     saveOffline,
     openOffline,
+    projectSavedSet,
 } from '../src/data/project';
+import Node from '../src/node';
+import { layoutModeSet } from '../src/layoutMode';
+import { TestbenchData } from '../src/testbench';
 import createSaveAsImgPrompt from '../src/data/saveImage';
 import { nextTick } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
@@ -158,6 +163,194 @@ describe('data dir working', () => {
         expect(globalScope.Input[0].state).toBe(editedState);
         expect([globalScope.ox, globalScope.oy, globalScope.scale]).toEqual([125, -75, 2]);
         expect(window.loading).toBe(false);
+    });
+
+    test('undo reverts only the latest edit made since the last backup', () => {
+        load(decoderCircuitData);
+        const [first, second] = globalScope.Input;
+        const firstState = first.state;
+        const secondState = second.state;
+        first.state = firstState === 1 ? 0 : 1;
+        // Backup taken by the mousedown that starts the next edit
+        scheduleBackup();
+        second.state = secondState === 1 ? 0 : 1;
+
+        undo();
+        expect(globalScope.Input[0].state).not.toBe(firstState);
+        expect(globalScope.Input[1].state).toBe(secondState);
+
+        redo();
+        expect(globalScope.Input[0].state).not.toBe(firstState);
+        expect(globalScope.Input[1].state).not.toBe(secondState);
+        expect(globalScope.history).toHaveLength(0);
+    });
+
+    test('redo does not discard an edit made after undo', () => {
+        load(decoderCircuitData);
+        globalScope.Input[0].state = globalScope.Input[0].state === 1 ? 0 : 1;
+        scheduleBackup();
+        undo();
+        expect(globalScope.history).toHaveLength(1);
+        const edited = globalScope.Input[1].state === 1 ? 0 : 1;
+        globalScope.Input[1].state = edited;
+
+        redo();
+        expect(globalScope.Input[1].state).toBe(edited);
+        expect(globalScope.history).toHaveLength(0);
+    });
+
+    test('a restored state is not recorded again as a new edit', () => {
+        load(decoderCircuitData);
+        // Wires drawn by hand can list connections in a different order than load restores them
+        globalScope.allNodes.find((node) => node.connections.length > 2).connections.reverse();
+        scheduleBackup();
+        globalScope.Input[0].state = globalScope.Input[0].state === 1 ? 0 : 1;
+        scheduleBackup();
+
+        undo();
+        const backups = globalScope.backups.length;
+        scheduleBackup();
+        expect(globalScope.backups).toHaveLength(backups);
+        expect(globalScope.history).toHaveLength(1);
+
+        redo();
+        scheduleBackup();
+        expect(globalScope.backups).toHaveLength(backups + 1);
+        expect(globalScope.history).toHaveLength(0);
+        undo();
+        expect(globalScope.history).toHaveLength(1);
+    });
+
+    test.each([false, true])('renaming a circuit does not take an undo step (canvas clicked: %s)', (clicked) => {
+        load(decoderCircuitData);
+        const { label } = globalScope.Input[0];
+        globalScope.Input[0].label = 'Changed input';
+        scheduleBackup();
+        globalScope.name = 'Renamed';
+        if (clicked) scheduleBackup();
+
+        undo();
+        expect(globalScope.name).toBe('Renamed');
+        expect(globalScope.Input[0].label).toBe(label);
+
+        globalScope.name = 'Renamed again';
+        redo();
+        expect(globalScope.name).toBe('Renamed again');
+        expect(globalScope.Input[0].label).toBe('Changed input');
+    });
+
+    test('moving only the testbench case cursor does not clear redo', () => {
+        load(decoderCircuitData);
+        globalScope.testbenchData = new TestbenchData({ groups: [{ inputs: [{ values: [0, 1] }] }] });
+        scheduleBackup();
+        globalScope.Input[0].label = 'Changed input';
+        scheduleBackup();
+        undo();
+        globalScope.testbenchData.caseNext();
+
+        redo();
+        expect(globalScope.Input[0].label).toBe('Changed input');
+        globalScope.testbenchData = undefined;
+    });
+
+    test('a successful undo or redo marks the project unsaved', async () => {
+        load(decoderCircuitData);
+        const alert = vi.spyOn(window, 'alert').mockImplementation(() => {});
+        try {
+            projectSavedSet(true);
+            undo();
+            await window.onbeforeunload();
+            expect(alert).not.toHaveBeenCalled();
+
+            globalScope.Input[0].label = 'Changed input';
+            scheduleBackup();
+            undo();
+            projectSavedSet(true);
+            redo();
+            expect(globalScope.Input[0].label).toBe('Changed input');
+            await window.onbeforeunload();
+            expect(alert).toHaveBeenCalledOnce();
+
+            projectSavedSet(true);
+            redo();
+            await window.onbeforeunload();
+            expect(alert).toHaveBeenCalledOnce();
+        } finally {
+            alert.mockRestore();
+        }
+    });
+
+    test('drawn and deleted wires undo and redo one step at a time', () => {
+        load(subCircuitData);
+        expect(globalScope.SubCircuit).toHaveLength(2);
+        const counts = [globalScope.wires.length];
+        scheduleBackup();
+        const pin = globalScope.Input[0].output1;
+        pin.connect(new Node(pin.absX() + 40, pin.absY() + 40, 2, globalScope.root));
+        counts.push(globalScope.wires.length);
+        scheduleBackup();
+        globalScope.wires[0].delete();
+        counts.push(globalScope.wires.length);
+        expect(counts).toEqual([counts[0], counts[0] + 1, counts[0]]);
+
+        undo();
+        expect(globalScope.wires).toHaveLength(counts[1]);
+        undo();
+        expect(globalScope.wires).toHaveLength(counts[0]);
+        redo();
+        expect(globalScope.wires).toHaveLength(counts[1]);
+        redo();
+        expect(globalScope.wires).toHaveLength(counts[2]);
+        expect(globalScope.SubCircuit).toHaveLength(2);
+        expect(globalScope.history).toHaveLength(0);
+    });
+
+    test.each(['undo', 'redo'])('%s keeps circuit and history when the restored circuit cannot be saved', (action) => {
+        load(decoderCircuitData);
+        globalScope.Input[0].label = 'Changed input';
+        scheduleBackup();
+        if (action === 'redo') undo();
+        const originalScope = globalScope;
+        const backups = [...originalScope.backups];
+        const history = [...originalScope.history];
+        const { saveObject } = Node.prototype;
+        const failRestore = vi.spyOn(Node.prototype, 'saveObject').mockImplementation(function () {
+            if (this.scope !== originalScope) throw new Error('save failed');
+            return saveObject.call(this);
+        });
+        const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        try {
+            expect(() => (action === 'undo' ? undo() : redo())).not.toThrow();
+            expect(errorLog).toHaveBeenCalledOnce();
+            expect(globalScope).toBe(originalScope);
+            expect(originalScope.backups).toEqual(backups);
+            expect(originalScope.history).toEqual(history);
+            expect(window.loading).toBe(false);
+        } finally {
+            failRestore.mockRestore();
+            errorLog.mockRestore();
+        }
+    });
+
+    test('undo and redo do nothing in layout mode', () => {
+        load(decoderCircuitData);
+        globalScope.Input[0].label = 'Changed input';
+        scheduleBackup();
+        undo();
+        globalScope.Input[0].label = 'Edited in layout mode';
+        const backups = [...globalScope.backups];
+        const history = [...globalScope.history];
+        layoutModeSet(true);
+        try {
+            undo();
+            redo();
+        } finally {
+            layoutModeSet(false);
+        }
+        expect(globalScope.Input[0].label).toBe('Edited in layout mode');
+        expect(globalScope.backups).toEqual(backups);
+        expect(globalScope.history).toEqual(history);
     });
 
     test.each([
