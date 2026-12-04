@@ -76,6 +76,8 @@ export function dec2bin(dec, bitWidth = undefined) {
     // only for positive nos
     var bin = dec.toString(2)
     if (bitWidth == undefined) return bin
+    // Show unknown bits rather than a wrong number when the value does not fit
+    if (dec < 0 || bin.length > bitWidth) return 'x'.repeat(bitWidth)
     return '0'.repeat(bitWidth - bin.length) + bin
 }
 

@@ -71,6 +71,11 @@ function clamp(value: number): number {
   return Math.min(Math.max(value, isNaN(min) ? -Infinity : min), isNaN(max) ? Infinity : max)
 }
 
+// Clock period and font size take fractions; every other numeric field is a whole number
+const fractionalFields = ['changeClockTime', 'setFontSize']
+
+let dispatching = false
+
 function commitValue(value: number) {
   localValue.value = value
   emit('update:propertyValue', value)
@@ -78,7 +83,12 @@ function commitValue(value: number) {
   // Dispatch a native change event so the legacy simulator listeners still fire
   if (inputRef.value) {
     inputRef.value.value = String(value)
-    inputRef.value.dispatchEvent(new Event('change'))
+    dispatching = true
+    try {
+      inputRef.value.dispatchEvent(new Event('change'))
+    } finally {
+      dispatching = false
+    }
   }
 }
 
@@ -93,12 +103,23 @@ function decreaseValue() {
 }
 
 function onNativeChange(event: Event) {
+  // Ignore the change event commitValue dispatches itself
+  if (dispatching) return
   const input = event.target as HTMLInputElement
-  const raw = parseInt(input.value, 10)
-  // the clock field rejects out-of-range input; other fields still clamp
+  // Parse like the legacy listener does (parseFloat, so "1e1" is 10)
+  const raw = parseFloat(input.value)
+  // The clock field rejects out-of-range input; invalid/empty input restores the last value everywhere
   const rejected = props.propertyInputId === 'clockTime' && clamp(raw) !== raw
-  if (isNaN(raw) || rejected) input.value = String(localValue.value)
-  else commitValue(clamp(raw))
+  if (isNaN(raw) || rejected) {
+    input.value = String(localValue.value)
+    return
+  }
+  const value = clamp(fractionalFields.includes(props.propertyInputName) ? raw : Math.trunc(raw))
+  // Let this same event carry the normalized value to the legacy listeners
+  if (input.value !== String(value)) input.value = String(value)
+  localValue.value = value
+  emit('update:propertyValue', value)
+  emit('change', value)
 }
 </script>
 

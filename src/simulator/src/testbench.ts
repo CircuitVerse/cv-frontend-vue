@@ -336,6 +336,7 @@ function dec2bin(dec: number | undefined, bitWidth = undefined) {
   if (dec === undefined) return "X";
   const bin = (dec >>> 0).toString(2);
   if (!bitWidth) return bin;
+  if (bin.length > bitWidth) return "X";
 
   return "0".repeat(bitWidth - bin.length) + bin;
 }
