@@ -162,6 +162,7 @@ import { computed, ref, reactive, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useTestBenchStore } from '#/store/testBenchStore';
 import { showMessage } from '#/simulator/src/utils';
+import { useActions } from '#/store/SimulatorStore/actions';
 
 const testBenchStore = useTestBenchStore();
 const { t } = useI18n();
@@ -293,12 +294,19 @@ watch(testType, () => {
     }
 });
 
+const isValidBitWidth = (bitWidth: number) => Number.isInteger(bitWidth) && bitWidth >= 1 && bitWidth <= 64;
+
 const sendData = () => {
+    if (![...inputsBandWidth.value, ...outputsBandWidth.value].every((bw) => isValidBitWidth(Number(bw)))) {
+        useActions().showMessage(t('simulator.panel_body.testbench_creator.invalid_bitwidth'), 'error');
+        return;
+    }
+
     const groupsData = groups.map(group => {
         const inputsData = group.inputs.map((input, index) => {
             return {
                 label: inputsName.value[index],
-                bitWidth: inputsBandWidth.value[index],
+                bitWidth: Number(inputsBandWidth.value[index]),
                 values: input
             };
         });
@@ -306,7 +314,7 @@ const sendData = () => {
         const outputsData = group.outputs.map((output, index) => {
             return {
                 label: outputsName.value[index],
-                bitWidth: outputsBandWidth.value[index],
+                bitWidth: Number(outputsBandWidth.value[index]),
                 values: output
             };
         });

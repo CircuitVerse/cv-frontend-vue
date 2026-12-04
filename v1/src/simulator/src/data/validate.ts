@@ -1,7 +1,12 @@
 import Ajv2020 from "ajv/dist/2020";
 import type { ErrorObject } from "ajv";
 import canonicalSchema from "../schemas/canonical.schema.json";
-import type { CanonicalNet, CanonicalProject } from "../types/canonical.types";
+import type {
+  CanonicalNet,
+  CanonicalProject,
+  CanonicalTestbenchData,
+  TestbenchIO,
+} from "../types/canonical.types";
 
 export type ValidationResult =
   | { valid: true; project: CanonicalProject; errors: [] }
@@ -9,6 +14,10 @@ export type ValidationResult =
 
 const ajv = new Ajv2020({ allErrors: true });
 const validateSchema = ajv.compile<CanonicalProject>(canonicalSchema);
+const validateTestbenchSchema = ajv.compile<CanonicalTestbenchData>({
+  ...canonicalSchema,
+  $ref: "#/$defs/TestbenchData",
+});
 
 function formatSchemaError(error: ErrorObject): string {
   const path = error.instancePath;
@@ -27,6 +36,25 @@ function formatSchemaError(error: ErrorObject): string {
   }
 
   return `${path || "/"} ${error.message ?? "is invalid"}`;
+}
+
+/** Run All binds every group to the first group's pins, so all groups must list the same pins. */
+function validateTestbenchGroups({ testData }: CanonicalTestbenchData, path: string): string[] {
+  const pins = (ios: TestbenchIO[]) =>
+    JSON.stringify(ios.map(({ label, bitWidth }) => [label.trim(), bitWidth]));
+  const [first, ...rest] = testData.groups;
+  const errors: string[] = [];
+
+  for (const [index, group] of rest.entries()) {
+    for (const key of ["inputs", "outputs"] as const) {
+      if (pins(group[key]) !== pins(first[key])) {
+        errors.push(
+          `${path}/testData/groups/${index + 1}/${key} must have the same labels and bit widths as group 0`,
+        );
+      }
+    }
+  }
+  return errors;
 }
 
 function validateProjectReferences(project: CanonicalProject): string[] {
@@ -144,6 +172,12 @@ function validateProjectReferences(project: CanonicalProject): string[] {
       }
     }
 
+    if (scope.testbenchData) {
+      errors.push(
+        ...validateTestbenchGroups(scope.testbenchData, `/circuits/${circuitId}/testbenchData`),
+      );
+    }
+
     for (const [index, subCircuitId] of scope.verilogMetadata.subCircuitScopeIds.entries()) {
       if (!circuitIds.has(subCircuitId)) {
         errors.push(
@@ -168,4 +202,9 @@ export function validateCanonicalJson(json: unknown): ValidationResult {
   return errors.length === 0
     ? { valid: true, project: json, errors: [] }
     : { valid: false, errors };
+}
+
+/** Checks one scope's test bench against the same rules the importer applies. */
+export function isValidCanonicalTestbench(data: unknown): data is CanonicalTestbenchData {
+  return validateTestbenchSchema(data) && validateTestbenchGroups(data, "").length === 0;
 }

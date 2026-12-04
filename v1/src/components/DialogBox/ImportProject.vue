@@ -74,12 +74,10 @@ export function ImportProject() {
 
 <script lang="ts" setup>
 import { useI18n } from 'vue-i18n'
-import { importCanonical } from '#/simulator/src/data/importCanonical'
-import { canonicaliseProject } from '#/simulator/src/data/canonical'
-import { scopeList } from '#/simulator/src/circuit'
+import { backupProject, importWithRollback } from '#/simulator/src/data/importCanonical'
+import type { ProjectBackup } from '#/simulator/src/data/importCanonical'
 import { useState } from '#/store/SimulatorStore/state'
 import { ref, computed, watch, onUnmounted } from 'vue'
-import type { CanonicalProject } from '#/simulator/src/types/canonical.types'
 
 const SimulatorState = useState()
 const { t } = useI18n()
@@ -111,9 +109,9 @@ async function receivedText(fileContent: string) {
     // receive file content
 
     // Snapshot current circuit via canonical pipeline for rollback
-    let backup: CanonicalProject
+    let backup: ProjectBackup
     try {
-        backup = await canonicaliseProject(Object.values(scopeList ?? {}))
+        backup = await backupProject()
     } catch {
         errorMessage.value = t('simulator.import.backup_failed_error')
         return
@@ -121,18 +119,13 @@ async function receivedText(fileContent: string) {
 
     try {
         const parsedFileData = JSON.parse(fileContent)
-        const result = await importCanonical(parsedFileData)
+        const result = await importWithRollback(parsedFileData, backup)
         if (result.success) {
             errorMessage.value = ''
             SimulatorState.dialogBox.import_project_dialog = false
+        } else if (result.restoreFailed) {
+            errorMessage.value = t('simulator.import.restore_failed_error')
         } else {
-            try {
-                const restoreResult = await importCanonical(backup)
-                if (!restoreResult.success) throw new Error(restoreResult.errors.join(' • '))
-            } catch {
-                errorMessage.value = t('simulator.import.restore_failed_error')
-                return
-            }
             errorMessage.value = `${t('simulator.import.import_failed')} ${result.errors.join(' • ')}`
         }
     } catch (err) {

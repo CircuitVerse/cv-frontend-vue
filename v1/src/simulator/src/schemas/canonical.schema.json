@@ -307,6 +307,59 @@
         }
       }
     },
+    "TestbenchIO": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "bitWidth", "values"],
+      "properties": {
+        "label": { "type": "string" },
+        "bitWidth": { "type": "integer", "minimum": 1 },
+        "values": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "TestbenchData": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["testData", "currentGroup", "currentCase"],
+      "properties": {
+        "testData": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "title", "groups"],
+          "properties": {
+            "type": { "type": "string", "enum": ["comb", "seq"] },
+            "title": { "type": "string" },
+            "groups": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["label", "inputs", "outputs", "n"],
+                "properties": {
+                  "label": { "type": "string" },
+                  "inputs": {
+                    "type": "array",
+                    "minItems": 1,
+                    "items": { "$ref": "#/$defs/TestbenchIO" }
+                  },
+                  "outputs": {
+                    "type": "array",
+                    "items": { "$ref": "#/$defs/TestbenchIO" }
+                  },
+                  "n": { "$ref": "#/$defs/NonNegativeInteger" }
+                }
+              }
+            }
+          }
+        },
+        "currentGroup": { "$ref": "#/$defs/NonNegativeInteger" },
+        "currentCase": { "$ref": "#/$defs/NonNegativeInteger" }
+      }
+    },
     "CanonicalScope": {
       "type": "object",
       "additionalProperties": false,
@@ -346,7 +399,8 @@
             }
           }
         },
-        "verilogMetadata": { "$ref": "#/$defs/VerilogMetadata" }
+        "verilogMetadata": { "$ref": "#/$defs/VerilogMetadata" },
+        "testbenchData": { "$ref": "#/$defs/TestbenchData" }
       }
     },
     "ProjectMetadata": {

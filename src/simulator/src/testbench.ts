@@ -2,6 +2,7 @@ import { TestData } from "#/store/testBenchStore";
 import { showMessage } from "#/simulator/src/utils";
 import { useTestBenchStore, TestBenchData } from "#/store/testBenchStore";
 import { changeClockEnable } from "#/simulator/src/sequential";
+import { simulationArea } from "#/simulator/src/simulationArea";
 import { play } from "#/simulator/src/engine";
 import { confirmOption } from "#/components/helpers/confirmComponent/ConfirmComponent.vue";
 import { escapeHtml } from "#/simulator/src/utils";
@@ -465,45 +466,49 @@ interface Results {
 export function runAll(data: TestData, scope = globalScope) {
   // Stop the clocks
   // TestBench will now take over clock toggling
+  const clockWasEnabled = simulationArea.clockEnabled;
   changeClockEnable(false);
 
-  const { inputs, outputs, reset } = bindIO(data, scope);
   let totalCases = 0;
   let passedCases = 0;
 
-  data.groups.forEach((group) => {
-    // for (const output of group.outputs) output.results = [];
-    group.outputs.forEach((output) => (output.results = []));
-    for (let case_i = 0; case_i < group.n; case_i++) {
-      totalCases++;
-      // Set and propagate the inputs
-      setInputValues(inputs, group, case_i, scope);
-      // If sequential, trigger clock now
-      if (data.type === "seq") tickClock(scope);
-      // Get output values
-      const caseResult = getOutputValues(data, outputs);
-      // Put the results in the data
+  try {
+    const { inputs, outputs, reset } = bindIO(data, scope);
 
-      let casePassed = true; // Tracks if current case passed or failed
+    data.groups.forEach((group) => {
+      // for (const output of group.outputs) output.results = [];
+      group.outputs.forEach((output) => (output.results = []));
+      for (let case_i = 0; case_i < group.n; case_i++) {
+        totalCases++;
+        // Set and propagate the inputs
+        setInputValues(inputs, group, case_i, scope);
+        // If sequential, trigger clock now
+        if (data.type === "seq") tickClock(scope);
+        // Get output values
+        const caseResult = getOutputValues(data, outputs);
+        // Put the results in the data
 
-      caseResult.forEach((_, outName) => {
-        // TODO: find() is not the best idea because of O(n)
-        const output = group.outputs.find((dataOutput) => dataOutput.label.trim() === outName);
-        output?.results?.push(caseResult.get(outName));
+        let casePassed = true; // Tracks if current case passed or failed
 
-        if (output?.values[case_i] !== caseResult.get(outName)) casePassed = false;
-      });
+        caseResult.forEach((_, outName) => {
+          // TODO: find() is not the best idea because of O(n)
+          const output = group.outputs.find((dataOutput) => dataOutput.label.trim() === outName);
+          output?.results?.push(caseResult.get(outName));
 
-      // If current case passed, then increment passedCases
-      if (casePassed) passedCases++;
-    }
+          if (output?.values[case_i] !== caseResult.get(outName)) casePassed = false;
+        });
 
-    // If sequential, trigger reset at the end of group (set)
-    if (data.type === "seq") triggerReset(reset, scope); // qs. why scope is not passed?
-  });
+        // If current case passed, then increment passedCases
+        if (casePassed) passedCases++;
+      }
 
-  // Tests done, restart the clocks
-  changeClockEnable(true);
+      // If sequential, trigger reset at the end of group (set)
+      if (data.type === "seq") triggerReset(reset, scope); // qs. why scope is not passed?
+    });
+  } finally {
+    // Tests done, put the clocks back as they were
+    changeClockEnable(clockWasEnabled);
+  }
 
   // Return results
   const results: Results = {
