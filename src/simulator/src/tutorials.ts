@@ -84,7 +84,7 @@ export const tour: Driver.Step[] = [
       title: "Test Bench Panel",
       description:
         "This panel helps you test your circuit correctness by observing how your circuit responds under different test cases, ensuring a thorough and effective validation process.",
-      position: "right",
+      position: "left",
       offset: 0,
     },
   },
