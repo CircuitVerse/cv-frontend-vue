@@ -393,18 +393,15 @@ export function fitPanelToViewport(panelSelector) {
     if (rect.bottom > viewportH) {
         const overflow = rect.bottom - viewportH
 
-        // ✅ Parse translate Y from transform (interact.js moves panels via transform)
         const transform = el.style.transform
         const translateMatch = transform.match(/translate\(([^,]+),\s*([^)]+)\)/)
         
         if (translateMatch) {
-            // Panel was moved by interact.js — adjust translateY
             const translateX = parseFloat(translateMatch[1])
             const translateY = parseFloat(translateMatch[2])
             const newTranslateY = translateY - overflow - 10
             el.style.transform = `translate(${translateX}px, ${newTranslateY}px)`
         } else {
-            // Panel uses top/left positioning
             const currentTop = rect.top
             const newTop = Math.max(navbarH, currentTop - overflow - 10)
             el.style.top = `${newTop}px`

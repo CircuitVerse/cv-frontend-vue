@@ -382,6 +382,38 @@ export function setupPanels() {
     })
 }
 
+export function fitPanelToViewport(panelSelector) {
+    const el = /** @type {HTMLElement} */ (document.querySelector(panelSelector))
+    if (!el) return
+
+    const rect = el.getBoundingClientRect()
+    const viewportH = window.innerHeight
+    const navbarH = 60
+
+    if (rect.bottom > viewportH) {
+        const overflow = rect.bottom - viewportH
+
+        const transform = el.style.transform
+        const translateMatch = transform.match(/translate\(([^,]+),\s*([^)]+)\)/)
+        
+        if (translateMatch) {
+            const translateX = parseFloat(translateMatch[1])
+            const translateY = parseFloat(translateMatch[2])
+            const newTranslateY = translateY - overflow - 10
+            el.style.transform = `translate(${translateX}px, ${newTranslateY}px)`
+        } else {
+            const currentTop = rect.top
+            const newTop = Math.max(navbarH, currentTop - overflow - 10)
+            el.style.top = `${newTop}px`
+        }
+    }
+
+    const maxAllowedH = viewportH - navbarH - 10
+    if (rect.height > maxAllowedH) {
+        el.style.height = `${maxAllowedH}px`
+    }
+}
+
 export function setupPanelListeners(panelSelector) {
     var headerSelector = `${panelSelector} .panel-header`
     var minimizeSelector = `${panelSelector} .minimize`
@@ -415,6 +447,14 @@ export function setupPanelListeners(panelSelector) {
             $(minimizeSelector).show()
             $(maximizeSelector).hide()
             minimized = false
+
+            setTimeout(() => {
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        fitPanelToViewport(panelSelector)
+                    })
+                })
+            }, 50)
         })
 }
 
