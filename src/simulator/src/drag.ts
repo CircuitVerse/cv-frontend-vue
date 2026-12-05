@@ -72,6 +72,30 @@ export function dragging(targetEl: HTMLElement, DragEl: HTMLElement): void {
       end(event) {
         const el = event.target as HTMLElement;
         el.style.transition = "";
+
+      const rect = el.getBoundingClientRect();
+      const viewportH = window.innerHeight;
+      const navbar = document.querySelector(".navbar");
+      const navbarH = navbar ? navbar.getBoundingClientRect().bottom : 60;
+
+      if (rect.bottom > viewportH) {
+        const position = positions.get(el);
+        if (position) {
+          const overflow = rect.bottom - viewportH;
+          position.y -= (overflow + 10);
+          el.style.transform = `translate(${position.x}px, ${position.y}px)`;
+        }
+      }
+
+      if (rect.top < navbarH) {
+        const position = positions.get(el);
+        if (position) {
+          const diff = navbarH - rect.top;
+          position.y += diff;
+          el.style.transform = `translate(${position.x}px, ${position.y}px)`;
+        }
+      }
+
       },
     },
     modifiers: [
