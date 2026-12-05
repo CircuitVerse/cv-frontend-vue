@@ -75,6 +75,7 @@ function commitValue(value: number) {
   localValue.value = value
   emit('update:propertyValue', value)
   emit('change', value)
+  if (inputRef.value) inputRef.value.value = String(value)
 }
 
 // Fires one native change event; onNativeChange commits the value.
