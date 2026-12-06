@@ -386,9 +386,20 @@ export function fitPanelToViewport(panelSelector) {
     const el = /** @type {HTMLElement} */ (document.querySelector(panelSelector))
     if (!el) return
 
-    const rect = el.getBoundingClientRect()
     const viewportH = window.innerHeight
     const navbarH = 60
+    const maxAllowedH = viewportH - navbarH - 10
+
+    if (el.offsetHeight > maxAllowedH) {
+        el.style.height = `${maxAllowedH}px`
+        const body = /** @type {HTMLElement} */ (el.querySelector('.panel-body'))
+        if (body) {
+            body.style.height = `${maxAllowedH - 40}px`
+            body.style.overflow = 'hidden'
+        }
+    }
+
+    const rect = el.getBoundingClientRect()
 
     if (rect.bottom > viewportH) {
         const overflow = rect.bottom - viewportH
@@ -399,16 +410,23 @@ export function fitPanelToViewport(panelSelector) {
         if (translateMatch) {
             const translateX = parseFloat(translateMatch[1])
             const translateY = parseFloat(translateMatch[2])
+            const maxUpward = rect.top - navbarH
+            const adjustment = Math.min(overflow + 10, maxUpward)
             const newTranslateY = translateY - overflow - 10
+
             el.style.transform = `translate(${translateX}px, ${newTranslateY}px)`
+            el.dispatchEvent(new CustomEvent('panel:reposition', {
+                detail: { translateX, translateY: newTranslateY }
+            }))
         } else {
-            const currentTop = rect.top
-            const newTop = Math.max(navbarH, currentTop - overflow - 10)
+            const maxUpward = rect.top - navbarH
+            const adjustment = Math.min(overflow + 10, maxUpward)
+            const newTop = rect.top - adjustment
             el.style.top = `${newTop}px`
+
         }
     }
 
-    const maxAllowedH = viewportH - navbarH - 10
     if (rect.height > maxAllowedH) {
         el.style.height = `${maxAllowedH}px`
     }
@@ -438,6 +456,16 @@ export function setupPanelListeners(panelSelector) {
             $(minimizeSelector).hide()
             $(maximizeSelector).show()
             minimized = true
+
+            const el = /** @type {HTMLElement} */ (document.querySelector(panelSelector))
+            if (el) {
+                el.style.height = ''
+                const body = /** @type {HTMLElement} */ (el.querySelector('.panel-body'))
+                if (body) {
+                    body.style.height = ''
+                    body.style.overflow = ''
+                }
+            }
         })
     // Maximize
     $(maximizeSelector)
