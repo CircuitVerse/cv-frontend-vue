@@ -395,7 +395,7 @@ export function fitPanelToViewport(panelSelector) {
         const body = /** @type {HTMLElement} */ (el.querySelector('.panel-body'))
         if (body) {
             body.style.height = `${maxAllowedH - 40}px`
-            body.style.overflow = 'hidden'
+            body.style.overflow = 'auto'
         }
     }
 
