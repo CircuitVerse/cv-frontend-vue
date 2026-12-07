@@ -129,13 +129,6 @@
                     <v-btn
                         class="messageBtn"
                         block
-                        @click="backToThemeList()"
-                    >
-                        Back
-                    </v-btn>
-                    <v-btn
-                        class="messageBtn"
-                        block
                         @click="importCustomTheme()"
                     >
                         Import Theme
@@ -334,23 +327,6 @@ function exportCustomTheme(): void {
     )
     dlAnchorElem?.setAttribute('download', 'CV_CustomTheme.json')
     dlAnchorElem?.click()
-}
-
-/**
- * Returns from the custom theme editor to the theme list without closing
- * the dialog. Discards unsaved custom color changes and restores the
- * preview of the currently selected theme.
- */
-function backToThemeList(): void {
-    themeOptions['Custom Theme'] = getCustomTheme()
-    const customThemeAbstraction = CreateAbstraction(themeOptions['Custom Theme'])
-    Object.keys(customThemeAbstraction).forEach((key) => {
-        customThemesList[key as keyof typeof customThemesList] =
-            customThemeAbstraction[key as keyof typeof customThemesList]
-    })
-    iscustomTheme.value = false
-    updateThemeForStyle(selectedTheme.value)
-    updateBG()
 }
 
 /**
