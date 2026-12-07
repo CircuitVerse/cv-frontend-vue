@@ -387,6 +387,7 @@ export function fitPanelToViewport(panelSelector) {
     if (!el) return
 
     const viewportH = window.innerHeight
+    let viewportW = window.innerWidth
     const navbarH = 60
     const maxAllowedH = viewportH - navbarH - 10
 
@@ -399,7 +400,7 @@ export function fitPanelToViewport(panelSelector) {
         }
     }
 
-    const rect = el.getBoundingClientRect()
+    let rect = el.getBoundingClientRect()
 
     if (rect.bottom > viewportH) {
         const overflow = rect.bottom - viewportH
@@ -425,6 +426,38 @@ export function fitPanelToViewport(panelSelector) {
             const newTop = rect.top - adjustment
             el.style.top = `${newTop}px`
         }
+    }
+
+    rect = el.getBoundingClientRect()
+
+    if (rect.right > viewportW) {
+        const overflowX = rect.right - viewportW
+        const transform = el.style.transform
+        const translateMatch = transform.match(/translate\(([^,]+),\s*([^)]+)\)/)
+
+        if (translateMatch) {
+            const translateX = parseFloat(translateMatch[1])
+            const translateY = parseFloat(translateMatch[2])
+            const maxLeftward = rect.left
+            const adjustmentX = Math.min(overflowX + 10, maxLeftward)
+            const newTranslateX = translateX - adjustmentX
+
+            el.style.transform = `translate(${newTranslateX}px, ${translateY}px)`
+            el.dispatchEvent(new CustomEvent('panel:reposition', {
+                detail: { translateX: newTranslateX, translateY }
+            }))
+        } else {
+            const maxLeftward = rect.left
+            const adjustmentX = Math.min(overflowX + 10, maxLeftward)
+            el.style.left = `${rect.left - adjustmentX}px`
+        }
+    }
+
+    rect = el.getBoundingClientRect()
+
+    if (rect.right > viewportW) {
+        const body = /** @type {HTMLElement} */ (el.querySelector('.panel-body'))
+        if (body) body.style.overflowX = 'auto'
     }
 
     if (rect.height > maxAllowedH) {
