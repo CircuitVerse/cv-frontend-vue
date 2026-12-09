@@ -1,7 +1,12 @@
 .userMenu,
-.locale-menu .v-list {
+.locale-menu .v-sheet {
   background: rgba(0, 0, 0, 0.8) !important;
   backdrop-filter: blur(10px);
+  color: white !important;
+}
+
+.locale-menu .v-list {
+  background: transparent !important;
   color: white !important;
 }
 
