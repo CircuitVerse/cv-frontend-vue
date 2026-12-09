@@ -63,4 +63,3 @@ describe("scheduleBackup", () => {
     expect(newestKept.name).toBe(`Scope-${MAX_BACKUP_HISTORY + 14}`);
   });
 });
-
