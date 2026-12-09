@@ -9,6 +9,7 @@
             v-model="projectStore.project.name"
             :oninput="projectStore.setProjectNameDefined"
             maxlength="60"
+            @blur="onProjnameBlur"
         />
     </p>
 
@@ -22,7 +23,9 @@
             type="text"
             autocomplete="off"
             name="changeCircuitName"
-            :value="SimulatorState.activeCircuit?.name"
+            :value="circuitNameDraft"
+            @input="circuitNameDraft = ($event.target as HTMLInputElement).value"
+            @blur="onCircnameBlur"
         />
     </p>
 
@@ -116,11 +119,41 @@ import { closeCircuit } from '#/components/helpers/deleteCircuit/DeleteCircuit.v
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { watch } from 'vue'
 import { ref } from 'vue'
+import { changeCircuitName } from '#/simulator/src/circuit'
 
 const projectStore = useProjectStore()
 const SimulatorState = <SimulatorStateType>useState()
 const circnameInput = ref<HTMLInputElement | null>(null)
+const circuitNameDraft = ref(SimulatorState.activeCircuit?.name ?? '')
+watch(
+    () => SimulatorState.activeCircuit?.id,
+    () => {
+        circuitNameDraft.value = SimulatorState.activeCircuit?.name ?? ''
+    }
+)
+
+watch(
+    () => SimulatorState.activeCircuit?.name,
+    () => {
+        if (document.activeElement?.id !== 'circname') {
+            circuitNameDraft.value = SimulatorState.activeCircuit?.name ?? ''
+        }
+    }
+)
+
+function onCircnameBlur() {
+    if (!circuitNameDraft.value.trim()) {
+        circuitNameDraft.value = 'Untitled'
+        changeCircuitName('Untitled')
+    }
+}
 const simulatorMobileStore = useSimulatorMobileStore()
+
+function onProjnameBlur() {
+    if (!(projectStore.project.name ?? '').trim()) {
+        projectStore.project.name = 'Untitled'
+    }
+}
 
 watch(() => SimulatorState.circuit_name_clickable, () => {
     setTimeout(() => {
