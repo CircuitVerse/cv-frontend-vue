@@ -9,6 +9,7 @@
             name="setProjectName"
             v-model="projectStore.project.name"
             :oninput="projectStore.setProjectNameDefined"
+            @blur="onProjnameBlur"
         />
     </p>
 
@@ -145,6 +146,12 @@ function onCircnameBlur() {
     }
 }
 const simulatorMobileStore = useSimulatorMobileStore()
+
+function onProjnameBlur() {
+    if (!(projectStore.project.name ?? '').trim()) {
+        projectStore.project.name = 'Untitled'
+    }
+}
 
 watch(() => SimulatorState.circuit_name_clickable, () => {
     setTimeout(() => {
