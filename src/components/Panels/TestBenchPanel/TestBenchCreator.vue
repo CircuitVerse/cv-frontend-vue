@@ -300,23 +300,26 @@ watch(testType, () => {
 
 const sendData = () => {
     const groupsData = groups.map(group => {
-        // Serialize the displayed columns for every group so edited headers are kept
-        // even for a group with no rows yet; values come from the group by index.
-        const inputsData = inputsName.value.map((label, index) => {
-            return {
+        // A group with no columns yet gets every displayed column (empty) so the runner can
+        // bind them. A group that has columns keeps only the ones it has, so a missing
+        // column is skipped instead of being run with no values.
+        const isEmpty = group.inputs.length === 0 && group.outputs.length === 0;
+
+        const inputsData = inputsName.value
+            .map((label, index) => ({
                 label,
                 bitWidth: inputsBandWidth.value[index],
                 values: group.inputs[index] ?? []
-            };
-        });
+            }))
+            .filter((_, index) => isEmpty || group.inputs[index]);
 
-        const outputsData = outputsName.value.map((label, index) => {
-            return {
+        const outputsData = outputsName.value
+            .map((label, index) => ({
                 label,
                 bitWidth: outputsBandWidth.value[index],
                 values: group.outputs[index] ?? []
-            };
-        });
+            }))
+            .filter((_, index) => isEmpty || group.outputs[index]);
 
         return {
             label: group.title,
