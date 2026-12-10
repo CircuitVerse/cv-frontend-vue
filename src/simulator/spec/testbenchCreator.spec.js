@@ -156,4 +156,33 @@ describe('TestBenchCreator', () => {
         ]);
         expect(groups[1].outputs).toEqual([{ label: 'Y', bitWidth: 1, values: ['1', '1'] }]);
     });
+
+    test('skips a column a group is missing instead of sending it with no values', async () => {
+        const wrapper = mount(TestBenchCreator, {
+            global: { plugins: [pinia, i18n, vuetify] },
+        });
+        const store = useTestBenchStore();
+        const sent = vi.spyOn(store, 'sendData').mockImplementation(() => {});
+
+        store.testbenchData.testData.groups = [
+            {
+                label: 'Group 1',
+                inputs: [
+                    { label: 'A', bitWidth: 1, values: ['0'] },
+                    { label: 'B', bitWidth: 1, values: ['1'] },
+                ],
+                outputs: [{ label: 'Y', bitWidth: 1, values: ['1'] }],
+                n: 1,
+            },
+        ];
+        await nextTick();
+
+        // A group with rows but no B column, like a CSV import that leaves a line out
+        wrapper.vm.groups.push({ title: 'Group 2', inputs: [['1']], outputs: [['0']] });
+        wrapper.vm.sendData();
+
+        const { groups } = sent.mock.calls[0][0];
+        expect(groups[1].inputs).toEqual([{ label: 'A', bitWidth: 1, values: ['1'] }]);
+        expect(groups[1].outputs).toEqual([{ label: 'Y', bitWidth: 1, values: ['0'] }]);
+    });
 });
