@@ -198,4 +198,38 @@ describe('TestBenchCreator', () => {
         expect(groups[1].inputs).toEqual([{ label: 'A', bitWidth: 1, values: ['1'] }]);
         expect(groups[1].outputs).toEqual([{ label: 'Y', bitWidth: 1, values: ['0'] }]);
     });
+
+    test('keeps every column of a group that has more columns than the first group', async () => {
+        const wrapper = mount(TestBenchCreator, {
+            global: { plugins: [pinia, i18n, vuetify] },
+        });
+        const store = useTestBenchStore();
+        const sent = vi.spyOn(store, 'sendData').mockImplementation(() => {});
+
+        // A CSV with headers A,B/Y where Group 1 has only A/Y and Group 2 has A,B/Y
+        store.testbenchData.testData.groups = [
+            {
+                label: 'Group 1',
+                inputs: [{ label: 'A', bitWidth: 1, values: ['0'] }],
+                outputs: [{ label: 'Y', bitWidth: 1, values: ['0'] }],
+                n: 1,
+            },
+            {
+                label: 'Group 2',
+                inputs: [
+                    { label: 'A', bitWidth: 1, values: ['1'] },
+                    { label: 'B', bitWidth: 1, values: ['0'] },
+                ],
+                outputs: [{ label: 'Y', bitWidth: 1, values: ['1'] }],
+                n: 1,
+            },
+        ];
+        await nextTick();
+
+        wrapper.vm.sendData();
+
+        const { groups } = sent.mock.calls[0][0];
+        expect(groups[1].inputs.map(input => input.values)).toEqual([['1'], ['0']]);
+        expect(groups[1].outputs.map(output => output.values)).toEqual([['1']]);
+    });
 });
