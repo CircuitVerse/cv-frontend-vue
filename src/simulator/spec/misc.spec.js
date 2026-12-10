@@ -4,6 +4,8 @@ import circuitData from './circuits/misc-circuitdata.json';
 import testData from './testData/misc-testdata.json';
 import { runAll } from '../src/testbench';
 import Splitter from '../src/modules/Splitter';
+import Adder from '../src/modules/Adder';
+import ALU from '../src/modules/ALU';
 import verilogMultiplier from '../src/modules/verilogMultiplier';
 import verilogPower from '../src/modules/verilogPower';
 import Scope from '../src/circuit';
@@ -131,6 +133,37 @@ describe('Simulator Misc-Elements Testing', () => {
     test('Force Gate working', () => {
         const result = runAll(testData.ForceGate);
         expect(result.summary.passed).toBe(2);
+    });
+
+    describe.each([
+        // [bitWidth, A, B, carryIn, expected sum, expected carry]
+        [8, 1, 1, 0, 2, 0],
+        [8, 200, 100, 0, 44, 1],
+        [32, 1, 1, 0, 2, 0],
+        [32, 0xffffffff, 1, 0, 0, 1],
+        [32, 2 ** 31, 2 ** 31, 0, 0, 1],
+        [32, 0xffffffff, 0, 1, 0, 1],
+        [32, 0xfffffffe, 1, 0, 0xffffffff, 0],
+    ])('%i-bit addition %i + %i + %i', (bitWidth, a, b, carryIn, sum, carry) => {
+        test('Adder sets sum and carry out', () => {
+            const adder = new Adder(100, 100, globalScope, 'RIGHT', bitWidth);
+            adder.inpA.value = a;
+            adder.inpB.value = b;
+            adder.carryIn.value = carryIn;
+            adder.resolve();
+            expect([adder.sum.value, adder.carryOut.value]).toEqual([sum, carry]);
+        });
+
+        if (carryIn === 0) {
+            test('ALU (A+B) sets output and carry out', () => {
+                const alu = new ALU(100, 100, globalScope, 'RIGHT', bitWidth);
+                alu.inp1.value = a;
+                alu.inp2.value = b;
+                alu.controlSignalInput.value = 2;
+                alu.resolve();
+                expect([alu.output.value, alu.carryOut.value]).toEqual([sum, carry]);
+            });
+        }
     });
 
     test('Splitter keeps its output widths when the bit width changes', () => {
