@@ -246,8 +246,9 @@ watch(() => testBenchStore.testbenchData.testData.groups, () => {
 
     groups.splice(0, groups.length, ...values);
 
-    // Column names and widths come from the first group that has columns.
-    // Only an empty test (no group has any columns) gets the default inp1/out1 columns.
+    // Read the displayed columns from the first group that has any, so a group with no rows
+    // yet does not hide a later group's columns. sendData writes this schema to every group,
+    // so group 0 (which the runner binds) always carries the columns and nothing is dropped.
     const columnSource = newGroups.find(group => group.inputs.length > 0 || group.outputs.length > 0);
 
     if (columnSource) {
@@ -262,11 +263,6 @@ watch(() => testBenchStore.testbenchData.testData.groups, () => {
         outputsBandWidth.value.splice(0, outputsBandWidth.value.length, 1);
         inputsName.value.splice(0, inputsName.value.length, "inp1");
         outputsName.value.splice(0, outputsName.value.length, "out1");
-        // Match the default columns so every group has the same shape as a new group
-        groups.forEach(group => {
-            group.inputs = [[]];
-            group.outputs = [[]];
-        });
     }
 });
 
@@ -304,19 +300,21 @@ watch(testType, () => {
 
 const sendData = () => {
     const groupsData = groups.map(group => {
-        const inputsData = group.inputs.map((input, index) => {
+        // Serialize the displayed columns for every group so edited headers are kept
+        // even for a group with no rows yet; values come from the group by index.
+        const inputsData = inputsName.value.map((label, index) => {
             return {
-                label: inputsName.value[index],
+                label,
                 bitWidth: inputsBandWidth.value[index],
-                values: input
+                values: group.inputs[index] ?? []
             };
         });
 
-        const outputsData = group.outputs.map((output, index) => {
+        const outputsData = outputsName.value.map((label, index) => {
             return {
-                label: outputsName.value[index],
+                label,
                 bitWidth: outputsBandWidth.value[index],
-                values: output
+                values: group.outputs[index] ?? []
             };
         });
 
