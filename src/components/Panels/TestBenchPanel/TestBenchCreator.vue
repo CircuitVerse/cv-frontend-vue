@@ -246,9 +246,9 @@ watch(() => testBenchStore.testbenchData.testData.groups, () => {
 
     groups.splice(0, groups.length, ...values);
 
-    // Read the displayed columns from the first group that has any, so a group with no rows
-    // yet does not hide a later group's columns. sendData writes this schema to every group,
-    // so group 0 (which the runner binds) always carries the columns and nothing is dropped.
+    // Read the displayed columns from the first group that has any, so an empty group does not
+    // hide a later group's columns. sendData gives these columns to an empty group, so group 0
+    // (which the runner binds) always has them.
     const columnSource = newGroups.find(group => group.inputs.length > 0 || group.outputs.length > 0);
 
     if (columnSource) {
@@ -300,26 +300,23 @@ watch(testType, () => {
 
 const sendData = () => {
     const groupsData = groups.map(group => {
-        // A group with no columns yet gets every displayed column (empty) so the runner can
-        // bind them. A group that has columns keeps only the ones it has, so a missing
-        // column is skipped instead of being run with no values.
+        // A group with no columns yet gets the displayed columns (empty) so the runner can
+        // bind them. Any other group sends its own columns.
         const isEmpty = group.inputs.length === 0 && group.outputs.length === 0;
+        const inputs = isEmpty ? inputsName.value.map(() => []) : group.inputs;
+        const outputs = isEmpty ? outputsName.value.map(() => []) : group.outputs;
 
-        const inputsData = inputsName.value
-            .map((label, index) => ({
-                label,
-                bitWidth: inputsBandWidth.value[index],
-                values: group.inputs[index] ?? []
-            }))
-            .filter((_, index) => isEmpty || group.inputs[index]);
+        const inputsData = inputs.map((values, index) => ({
+            label: inputsName.value[index],
+            bitWidth: inputsBandWidth.value[index],
+            values
+        }));
 
-        const outputsData = outputsName.value
-            .map((label, index) => ({
-                label,
-                bitWidth: outputsBandWidth.value[index],
-                values: group.outputs[index] ?? []
-            }))
-            .filter((_, index) => isEmpty || group.outputs[index]);
+        const outputsData = outputs.map((values, index) => ({
+            label: outputsName.value[index],
+            bitWidth: outputsBandWidth.value[index],
+            values
+        }));
 
         return {
             label: group.title,
