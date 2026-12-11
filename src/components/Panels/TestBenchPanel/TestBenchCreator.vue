@@ -368,13 +368,8 @@ const deleteGroup = (groupIndex: number) => {
 
 const increInputs = () => {
     groups.forEach((group) => {
-        if (group.inputs.length === 0) return;
-
-        group.inputs.push([]);
-
-        for (let i = 0; i < group.inputs[0].length; i++) {
-            group.inputs[group.inputs.length - 1].push("0");
-        }
+        const rows = group.inputs[0]?.length ?? group.outputs[0]?.length ?? 0;
+        group.inputs.push(Array.from({ length: rows }, () => "0"));
     });
 
     inputsBandWidth.value.push(1);
@@ -395,13 +390,8 @@ const deleteInput = (index:number) => {
 
 const increOutputs = () => {
     groups.forEach((group) => {
-        if (group.outputs.length === 0) return;
-
-        group.outputs.push([]);
-
-        for (let i = 0; i < group.outputs[0].length; i++) {
-            group.outputs[group.outputs.length - 1].push("0");
-        }
+        const rows = group.inputs[0]?.length ?? group.outputs[0]?.length ?? 0;
+        group.outputs.push(Array.from({ length: rows }, () => "0"));
     });
 
     outputsBandWidth.value.push(1);
