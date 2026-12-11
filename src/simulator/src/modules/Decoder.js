@@ -29,7 +29,7 @@ export default class Decoder extends CircuitElement {
         }
         // eslint-disable-next-line no-shadow
         this.newBitWidth = function (bitWidth) {
-            if (bitWidth === undefined || bitWidth < 1 || bitWidth > 32) return
+            if (bitWidth === undefined || bitWidth < 1 || bitWidth > 10) return
             if (this.bitWidth === bitWidth) return
             const obj = new Decoder(
                 this.x,
@@ -84,8 +84,8 @@ export default class Decoder extends CircuitElement {
         for (let i = 0; i < this.output1.length; i++) {
             this.output1[i].value = 0
         }
-        if (this.input.value !== undefined)
-            this.output1[this.input.value].value = 1 // if input is undefined, don't change output
+        if (this.input.value !== undefined && this.output1[this.input.value])
+            this.output1[this.input.value].value = 1 // skip if input is undefined or out of range
         for (let i = 0; i < this.output1.length; i++) {
             simulationArea.simulationQueue.add(this.output1[i])
         }
