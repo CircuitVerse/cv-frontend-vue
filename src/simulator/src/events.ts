@@ -124,16 +124,21 @@ export function paste(copyData: string): void {
   forceResetNodesSet(true);
 }
 
+function getWireEndpoints(wire: any): [number, number, number, number] {
+  return [
+    wire.node1?.absX ? wire.node1.absX() : wire.x1,
+    wire.node1?.absY ? wire.node1.absY() : wire.y1,
+    wire.node2?.absX ? wire.node2.absX() : wire.x2,
+    wire.node2?.absY ? wire.node2.absY() : wire.y2,
+  ];
+}
+
 function isSameWireEndpoints(wire: any, target: any): boolean {
+  const [wx1, wy1, wx2, wy2] = getWireEndpoints(wire);
+  const [tx1, ty1, tx2, ty2] = getWireEndpoints(target);
   return (
-    (wire.x1 === target.x1 &&
-      wire.y1 === target.y1 &&
-      wire.x2 === target.x2 &&
-      wire.y2 === target.y2) ||
-    (wire.x1 === target.x2 &&
-      wire.y1 === target.y2 &&
-      wire.x2 === target.x1 &&
-      wire.y2 === target.y1)
+    (wx1 === tx1 && wy1 === ty1 && wx2 === tx2 && wy2 === ty2) ||
+    (wx1 === tx2 && wy1 === ty2 && wx2 === tx1 && wy2 === ty1)
   );
 }
 

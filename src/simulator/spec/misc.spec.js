@@ -282,6 +282,20 @@ describe('Simulator Misc-Elements Testing', () => {
             }
         });
 
+        test('cutting a wire after moving a connected gate removes it using live node positions', () => {
+            const { scope, gate, wire } = createWiredCircuit();
+            const initialWires = scope.wires.length;
+            try {
+                gate.x += 20;
+                wire.update();
+                expect(() => copy([wire], true)).not.toThrow();
+                expect(global.globalScope.wires.length).toBe(initialWires - 1);
+            } finally {
+                delete scopeList[global.globalScope.id];
+                delete scopeList[scope.id];
+            }
+        });
+
         test('cutting a mixed selection of a gate and a wire removes both', () => {
             const { scope, gate, wire } = createWiredCircuit();
             const initialWires = scope.wires.length;
