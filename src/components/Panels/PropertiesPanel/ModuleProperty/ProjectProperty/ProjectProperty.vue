@@ -48,7 +48,7 @@
                 type="checkbox"
                 class="objectPropertyAttributeChecked"
                 name="changeClockEnable"
-                checked
+                :checked="clockEnabled"
             />
             <span class="slider"></span
         ></label>
@@ -61,6 +61,7 @@
                 type="checkbox"
                 class="objectPropertyAttributeChecked"
                 name="changeLightMode"
+                :checked="propertiesPanelStore.lightMode"
             />
             <span class="slider"></span>
         </label>
@@ -109,6 +110,7 @@ import { toggleLayoutMode } from '#/simulator/src/layoutMode'
 // } from '#/simulator/src/circuit'
 // import { showMessage } from '#/simulator/src/utils'
 import { simulationArea } from '#/simulator/src/simulationArea'
+import { clockEnabled } from '#/simulator/src/sequential'
 import InputGroups from '#/components/Panels/Shared/InputGroups.vue'
 // import MessageBox from '#/components/MessageBox/messageBox.vue'
 // import { ref, Ref, onMounted, watch } from 'vue'
@@ -117,6 +119,7 @@ import { useProjectStore } from '#/store/projectStore'
 // import DeleteCircuit from '#/components/helpers/deleteCircuit/DeleteCircuit.vue'
 import { closeCircuit } from '#/components/helpers/deleteCircuit/DeleteCircuit.vue'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
+import { usePropertiesPanelStore } from '#/store/propertiesPanelStore'
 import { watch } from 'vue'
 import { ref } from 'vue'
 import { changeCircuitName } from '#/simulator/src/circuit'
@@ -148,6 +151,7 @@ function onCircnameBlur() {
     }
 }
 const simulatorMobileStore = useSimulatorMobileStore()
+const propertiesPanelStore = usePropertiesPanelStore()
 
 function onProjnameBlur() {
     if (!(projectStore.project.name ?? '').trim()) {
