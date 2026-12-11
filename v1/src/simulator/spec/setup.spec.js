@@ -591,5 +591,38 @@ describe('setup regression tests (v1)', () => {
         expect(controls.find('input[type="range"]').attributes('max')).toBe('75');
         controls.unmount();
     });
+
+    function dispatchTouch(type, touches) {
+        const list = touches.map(([clientX, clientY], identifier) => ({ clientX, clientY, identifier }));
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, 'touches', { value: list });
+        Object.defineProperty(ev, 'targetTouches', { value: list });
+        Object.defineProperty(ev, 'changedTouches', {
+            value: list.length ? list : [{ clientX: 100, clientY: 100, identifier: 0 }],
+        });
+        getSimArea().dispatchEvent(ev);
+    }
+
+    async function pinchOnCanvas(distances) {
+        dispatchTouch('touchstart', [[100, 100], [100 + distances[0], 100]]);
+        for (const d of distances) {
+            dispatchTouch('touchmove', [[100, 100], [100 + d, 100]]);
+        }
+        dispatchTouch('touchend', []);
+        await nextTick();
+    }
+
+    test.each([
+        { label: 'pinch out', layout: false, distances: [100, 120, 140, 160], expectedScale: 1.2, expectedLevel: '7' },
+        { label: 'pinch in', layout: false, distances: [200, 180, 160, 140], expectedScale: 0.8, expectedLevel: '3' },
+        { label: 'pinch in layout mode', layout: true, distances: [100, 120, 140, 160], expectedScale: 1.5, expectedLevel: '10' },
+        { label: 'pinch hitting high limit', layout: false, distances: Array.from({ length: 60 }, (_, i) => 100 + i * 5), expectedScale: 4.0, expectedLevel: '35' },
+        { label: 'pinch hitting low limit', layout: false, distances: Array.from({ length: 70 }, (_, i) => 500 - i * 5), expectedScale: 0.5, expectedLevel: '0' },
+    ])('two-finger $label updates scale and syncs slider', async ({ layout, distances, expectedScale, expectedLevel }) => {
+        if (layout) await enterLayoutMode();
+        await pinchOnCanvas(distances);
+        expect(getSlider().max).toBe('35');
+        expectZoom(expectedLevel, expectedScale);
+    });
 });
 

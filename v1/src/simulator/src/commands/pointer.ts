@@ -152,6 +152,7 @@ export function pinchZoom(e: TouchEvent, scope = globalScope): void {
   scope.ox -= Math.round(xx * (newScale - oldScale));
   scope.oy -= Math.round(yy * (newScale - oldScale));
   syncPanOrigin(scope);
+  syncLevelFromScale();
 
   gridUpdateSet(true);
   updateSimulationSet(true);

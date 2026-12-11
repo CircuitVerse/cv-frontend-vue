@@ -177,6 +177,7 @@ export function pinchZoom(e, globalScope) {
     const currCentreY = Math.round(Yf / unit) * unit;
     globalScope.ox = Math.round(currCentreX * (globalScope.scale - oldScale));
     globalScope.oy = Math.round(currCentreY * (globalScope.scale - oldScale));
+    syncSliderFromScale();
     gridUpdateSet(true);
     scheduleUpdate(1);
 }

@@ -618,4 +618,55 @@ describe('setup regression tests', () => {
             else window.embed = previousEmbed;
         }
     });
+
+    function dispatchTouch(type, touches) {
+        const list = touches.map(([clientX, clientY], identifier) => ({ clientX, clientY, identifier }));
+        const ev = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(ev, 'touches', { value: list });
+        Object.defineProperty(ev, 'targetTouches', { value: list });
+        Object.defineProperty(ev, 'changedTouches', {
+            value: list.length ? list : [{ clientX: 100, clientY: 100, identifier: 0 }],
+        });
+        getSimArea().dispatchEvent(ev);
+    }
+
+    function pinchOnCanvas(distances) {
+        dispatchTouch('touchstart', [[100, 100], [100 + distances[0], 100]]);
+        for (const d of distances) {
+            dispatchTouch('touchmove', [[100, 100], [100 + d, 100]]);
+        }
+        dispatchTouch('touchend', []);
+    }
+
+    test.each([
+        { label: 'pinch out', layout: false, mode: 'out' },
+        { label: 'pinch in', layout: false, mode: 'in' },
+        { label: 'pinch in layout mode', layout: true, mode: 'out' },
+        { label: 'pinch hitting limits', layout: false, mode: 'limits' },
+    ])('two-finger $label updates scale and syncs slider', ({ layout, mode }) => {
+        if (layout) enterLayoutMode();
+        else dragSliderTo(5);
+        const slider = getSlider();
+        const startScale = globalScope.scale;
+
+        if (mode === 'out') {
+            pinchOnCanvas([100, 120, 140, 160, 180, 200]);
+            expect(globalScope.scale).toBeGreaterThan(startScale);
+        } else if (mode === 'in') {
+            pinchOnCanvas(Array.from({ length: 20 }, (_, i) => 100 + i * 10));
+            const peakScale = globalScope.scale;
+            pinchOnCanvas([280, 260, 240, 220, 200, 180]);
+            expect(globalScope.scale).toBeLessThan(peakScale);
+        } else {
+            pinchOnCanvas(Array.from({ length: 80 }, (_, i) => 100 + i * 5));
+            expectZoom(35, 4.0);
+            pinchOnCanvas(Array.from({ length: 80 }, (_, i) => 500 - i * 5));
+            expectZoom(10, 1.5);
+        }
+
+        const level = Number(slider.value);
+        expect(level).toBeGreaterThanOrEqual(0);
+        expect(level).toBeLessThanOrEqual(Number(slider.max));
+        expect(slider.value).toBe(String(Math.round((globalScope.scale - 0.5) * 10)));
+    });
 });
