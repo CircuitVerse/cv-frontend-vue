@@ -48,7 +48,7 @@
                 type="checkbox"
                 class="objectPropertyAttributeChecked"
                 name="changeClockEnable"
-                checked
+                :checked="clockEnabled"
             />
             <span class="slider"></span
         ></label>
@@ -109,6 +109,7 @@ import { toggleLayoutMode } from '#/simulator/src/layoutMode'
 // } from '#/simulator/src/circuit'
 // import { showMessage } from '#/simulator/src/utils'
 import { simulationArea } from '#/simulator/src/simulationArea'
+import { clockEnabled } from '#/simulator/src/sequential'
 import InputGroups from '#/components/Panels/Shared/InputGroups.vue'
 // import MessageBox from '#/components/MessageBox/messageBox.vue'
 // import { ref, Ref, onMounted, watch } from 'vue'
