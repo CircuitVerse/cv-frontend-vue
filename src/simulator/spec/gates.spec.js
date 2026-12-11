@@ -4,6 +4,7 @@ import circuitData from './circuits/gates-circuitdata.json';
 import testData from './testData/gates-testdata.json';
 import { runAll } from '../src/testbench';
 import AndGate from '../src/modules/AndGate';
+import { simulationArea } from '../src/simulationArea';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
 import { createRouter, createWebHistory } from 'vue-router';
@@ -122,6 +123,23 @@ describe('Simulator Gates Working', () => {
         gate.newBitWidth(8);
         expect(gate.bitWidth).toBe(8);
         expect(gate.output1.bitWidth).toBe(8);
+        gate.delete();
+    });
+    test('bit width shortcut ignores fractional, out-of-range and cancelled input', () => {
+        const gate = new AndGate(500, 500, globalScope, 'RIGHT', 2, 4);
+        simulationArea.lastSelected = gate;
+        document.activeElement?.blur();
+        const promptSpy = vi.spyOn(window, 'prompt');
+        for (const answer of ['2.5', '32.9', '0', '33', '8abc', '', null]) {
+            promptSpy.mockReturnValue(answer);
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', keyCode: 81 }));
+            expect(gate.bitWidth).toBe(4);
+        }
+        promptSpy.mockReturnValue('8');
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'q', keyCode: 81 }));
+        expect(gate.bitWidth).toBe(8);
+        promptSpy.mockRestore();
+        simulationArea.lastSelected = undefined;
         gate.delete();
     });
 });

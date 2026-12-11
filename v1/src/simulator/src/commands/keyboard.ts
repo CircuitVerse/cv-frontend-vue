@@ -202,8 +202,10 @@ export function handleSimulatorKeyDown(e: KeyboardEvent): void {
 
   if ((e.keyCode == 113 || e.keyCode == 81) && lastSelected != undefined) {
     if (lastSelected.bitWidth !== undefined) {
-      const newWidth = parseInt(prompt("Enter new bitWidth") ?? "", 10);
-      if (newWidth >= 1 && newWidth <= 32) lastSelected.newBitWidth?.(newWidth);
+      const newWidth = Number(prompt("Enter new bitWidth"));
+      if (Number.isInteger(newWidth) && newWidth >= 1 && newWidth <= 32) {
+        lastSelected.newBitWidth?.(newWidth);
+      }
     }
   }
 
