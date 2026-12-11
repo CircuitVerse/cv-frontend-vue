@@ -66,15 +66,15 @@ export function dragging(targetEl: HTMLElement, DragEl: HTMLElement): void {
         el.style.transition = "none";
 
         if (!el.dataset.repositionListenerAdded) {
-          el.addEventListener('panel:reposition', (e: Event) => {
-            const detail = (e as CustomEvent<{translateX: number, translateY: number}>).detail;
+          el.addEventListener("panel:reposition", (e: Event) => {
+            const detail = (e as CustomEvent<{ translateX: number; translateY: number }>).detail;
             const pos = positions.get(el);
             if (pos) {
               pos.x = detail.translateX;
               pos.y = detail.translateY;
             }
           });
-          el.dataset.repositionListenerAdded = 'true';
+          el.dataset.repositionListenerAdded = "true";
         }
       },
       // Update the element's position when the move event is triggered
