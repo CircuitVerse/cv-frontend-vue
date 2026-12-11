@@ -64,6 +64,18 @@ export function dragging(targetEl: HTMLElement, DragEl: HTMLElement): void {
         const el = event.target as HTMLElement;
         pinElementPosition(el, positions);
         el.style.transition = "none";
+
+        if (!el.dataset.repositionListenerAdded) {
+          el.addEventListener('panel:reposition', (e: Event) => {
+            const detail = (e as CustomEvent<{translateX: number, translateY: number}>).detail;
+            const pos = positions.get(el);
+            if (pos) {
+              pos.x = detail.translateX;
+              pos.y = detail.translateY;
+            }
+          });
+          el.dataset.repositionListenerAdded = 'true';
+        }
       },
       // Update the element's position when the move event is triggered
       move(event) {
@@ -72,6 +84,30 @@ export function dragging(targetEl: HTMLElement, DragEl: HTMLElement): void {
       end(event) {
         const el = event.target as HTMLElement;
         el.style.transition = "";
+
+        let rect = el.getBoundingClientRect();
+        const viewportH = window.innerHeight;
+        const navbar = document.querySelector(".navbar");
+        const navbarH = navbar ? navbar.getBoundingClientRect().bottom : 60;
+        const position = positions.get(el);
+
+        if (!position) return;
+
+        if (rect.bottom > viewportH) {
+          const overflow = rect.bottom - viewportH;
+          const maxUpward = rect.top - navbarH;
+          const adjustment = Math.min(overflow + 10, maxUpward);
+          position.y -= adjustment;
+          el.style.transform = `translate(${position.x}px, ${position.y}px)`;
+
+          rect = el.getBoundingClientRect();
+        }
+
+        if (rect.top < navbarH) {
+          const diff = navbarH - rect.top;
+          position.y += diff;
+          el.style.transform = `translate(${position.x}px, ${position.y}px)`;
+        }
       },
     },
     modifiers: [

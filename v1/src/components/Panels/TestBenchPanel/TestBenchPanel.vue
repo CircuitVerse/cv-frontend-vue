@@ -183,8 +183,8 @@ import { computed } from "vue";
 import { buttonListenerFunctions } from "#/simulator/src/testbench";
 import { openCreator } from "#/simulator/src/testbench";
 import { useLayoutStore } from "#/store/layoutStore";
-import { onMounted, ref } from "vue";
-import { setupPanelListeners, minimizePanel } from "#/simulator/src/ux";
+import { onMounted, ref, watch, nextTick } from "vue";
+import { setupPanelListeners, minimizePanel, fitPanelToViewport } from "#/simulator/src/ux";
 
 const layoutStore = useLayoutStore();
 const testBenchStore = useTestBenchStore();
@@ -195,6 +195,23 @@ onMounted(() => {
   setupPanelListeners(".testbench-manual-panel");
   minimizePanel(".testbench-manual-panel");
 });
+
+watch(
+  () => testBenchStore.showTestbenchUI,
+  (val) => {
+    if (val) {
+      nextTick(() => {
+        setTimeout(() => {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              fitPanelToViewport('.testbench-manual-panel')
+            })
+          })
+        }, 50)
+      })
+    }
+  }
+)
 
 const testData = computed(() => testBenchStore.testbenchData?.testData);
 
