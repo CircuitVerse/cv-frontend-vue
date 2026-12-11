@@ -6,7 +6,11 @@ import { runAll } from '../src/testbench';
 import Splitter from '../src/modules/Splitter';
 import verilogMultiplier from '../src/modules/verilogMultiplier';
 import verilogPower from '../src/modules/verilogPower';
-import Scope from '../src/circuit';
+import Scope, { scopeList } from '../src/circuit';
+import Input from '../src/modules/Input';
+import AndGate from '../src/modules/AndGate';
+import Output from '../src/modules/Output';
+import { copy, paste } from '../src/events';
 import { simulationArea } from '../src/simulationArea';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
@@ -245,5 +249,64 @@ describe('Simulator Misc-Elements Testing', () => {
                 expect(simulationArea.simulationQueue.isEmpty()).toBe(true);
             },
         );
+    });
+
+    describe('Wire Cut and Copy operations', () => {
+        function createWiredCircuit() {
+            const scope = new Scope('WireClipboardTest');
+            scopeList[scope.id] = scope;
+            global.globalScope = scope;
+
+            const in1 = new Input(0, 100, scope, 'RIGHT', 1);
+            const in2 = new Input(0, 120, scope, 'RIGHT', 1);
+            const gate = new AndGate(100, 110, scope, 'RIGHT', 2, 1);
+            const out = new Output(200, 110, scope, 'LEFT', 1);
+
+            in1.output1.connect(gate.inp[0]);
+            in2.output1.connect(gate.inp[1]);
+            gate.output1.connect(out.inp1);
+
+            return { scope, gate, wire: scope.wires[0] };
+        }
+
+        test('cutting a selected wire removes it without throwing', () => {
+            const { scope, wire } = createWiredCircuit();
+            const initialWires = scope.wires.length;
+            try {
+                expect(() => copy([wire], true)).not.toThrow();
+                expect(global.globalScope.wires.length).toBe(initialWires - 1);
+                expect(global.globalScope.AndGate.length).toBe(1);
+            } finally {
+                delete scopeList[global.globalScope.id];
+                delete scopeList[scope.id];
+            }
+        });
+
+        test('cutting a mixed selection of a gate and a wire removes both', () => {
+            const { scope, gate, wire } = createWiredCircuit();
+            const initialWires = scope.wires.length;
+            try {
+                const copied = copy([gate, wire], true);
+                expect(copied).toBeTruthy();
+                expect(global.globalScope.AndGate.length).toBe(0);
+                expect(global.globalScope.wires.length).toBe(initialWires - 1);
+            } finally {
+                delete scopeList[global.globalScope.id];
+                delete scopeList[scope.id];
+            }
+        });
+
+        test('copying only a wire returns undefined and leaves the scope intact', () => {
+            const { scope, wire } = createWiredCircuit();
+            const initialWires = scope.wires.length;
+            try {
+                const copied = copy([wire], false);
+                expect(copied).toBeUndefined();
+                expect(global.globalScope.wires.length).toBe(initialWires);
+                expect(() => paste(String(copied))).not.toThrow();
+            } finally {
+                delete scopeList[scope.id];
+            }
+        });
     });
 });

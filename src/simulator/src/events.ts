@@ -82,6 +82,8 @@ export function paste(copyData: string): void {
     obj.updateScope(globalScope);
   }
 
+  if (count === 0) return;
+
   approxX /= count;
   approxY /= count;
 
@@ -122,6 +124,45 @@ export function paste(copyData: string): void {
   forceResetNodesSet(true);
 }
 
+function isSameWireEndpoints(wire: any, target: any): boolean {
+  return (
+    (wire.x1 === target.x1 &&
+      wire.y1 === target.y1 &&
+      wire.x2 === target.x2 &&
+      wire.y2 === target.y2) ||
+    (wire.x1 === target.x2 &&
+      wire.y1 === target.y2 &&
+      wire.x2 === target.x1 &&
+      wire.y2 === target.y1)
+  );
+}
+
+function deleteSelectedInScope(targetScope: Scope, selectedItems: any[]): void {
+  for (let i = 0; i < selectedItems.length; i++) {
+    const obj = selectedItems[i];
+    if (obj.objectType === "Wire") {
+      const wire = targetScope.wires?.find((w: any) => isSameWireEndpoints(w, obj));
+      wire?.delete();
+      continue;
+    }
+
+    const scopeKey = obj.objectType === "Node" ? "allNodes" : obj.objectType;
+    const list = targetScope[scopeKey];
+    if (!Array.isArray(list)) continue;
+
+    for (let j = 0; j < list.length; j++) {
+      if (
+        list[j].x === obj.x &&
+        list[j].y === obj.y &&
+        (obj.objectType !== "Node" || obj.type === 2)
+      ) {
+        list[j].delete();
+        break;
+      }
+    }
+  }
+}
+
 /**
  * Helper function for cut
  * @param copyList - The selected elements
@@ -138,20 +179,7 @@ export function cut(copyList: any[]): string | undefined {
   loadScope(tempScope, d);
   scopeList[tempScope.id] = tempScope;
 
-  for (let i = 0; i < copyList.length; i++) {
-    const obj = copyList[i];
-    if (obj.objectType === "Node") obj.objectType = "allNodes";
-    for (let j = 0; j < tempScope[obj.objectType].length; j++) {
-      if (
-        tempScope[obj.objectType][j].x === obj.x &&
-        tempScope[obj.objectType][j].y === obj.y &&
-        (obj.objectType != "Node" || obj.type === 2)
-      ) {
-        tempScope[obj.objectType][j].delete();
-        break;
-      }
-    }
-  }
+  deleteSelectedInScope(tempScope, copyList);
   tempScope.backups = globalScope.backups;
   for (let i = 0; i < updateOrder.length; i++) {
     let prevLength = globalScope[updateOrder[i]].length; // LOL length of list will reduce automatically when deletion starts
@@ -214,6 +242,7 @@ export function cut(copyList: any[]): string | undefined {
  */
 export function copy(copyList: any[], cutflag: boolean = false): string | undefined {
   if (copyList.length === 0) return;
+  if (!cutflag && copyList.every((obj) => obj.objectType === "Wire")) return;
   const tempScope = new Scope(globalScope.name, globalScope.id);
   const oldOx = globalScope.ox;
   const oldOy = globalScope.oy;
@@ -225,20 +254,7 @@ export function copy(copyList: any[], cutflag: boolean = false): string | undefi
   scopeList[tempScope.id] = tempScope;
 
   if (cutflag) {
-    for (let i = 0; i < copyList.length; i++) {
-      const obj = copyList[i];
-      if (obj.objectType === "Node") obj.objectType = "allNodes";
-      for (let j = 0; j < tempScope[obj.objectType].length; j++) {
-        if (
-          tempScope[obj.objectType][j].x === obj.x &&
-          tempScope[obj.objectType][j].y === obj.y &&
-          (obj.objectType != "Node" || obj.type === 2)
-        ) {
-          tempScope[obj.objectType][j].delete();
-          break;
-        }
-      }
-    }
+    deleteSelectedInScope(tempScope, copyList);
   }
   tempScope.backups = globalScope.backups;
   for (let i = 0; i < updateOrder.length; i++) {
