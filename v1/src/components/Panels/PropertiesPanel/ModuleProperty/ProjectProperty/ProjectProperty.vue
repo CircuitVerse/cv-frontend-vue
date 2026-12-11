@@ -59,6 +59,7 @@
                 type="checkbox"
                 class="objectPropertyAttributeChecked"
                 name="changeLightMode"
+                :checked="propertiesPanelStore.lightMode"
             />
             <span class="slider"></span>
         </label>
@@ -116,6 +117,7 @@ import { useProjectStore } from '#/store/projectStore'
 // import DeleteCircuit from '#/components/helpers/deleteCircuit/DeleteCircuit.vue'
 import { closeCircuit } from '#/components/helpers/deleteCircuit/DeleteCircuit.vue'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
+import { usePropertiesPanelStore } from '#/store/propertiesPanelStore'
 import { watch } from 'vue'
 import { ref } from 'vue'
 import { changeCircuitName } from '#/simulator/src/circuit'
@@ -147,6 +149,7 @@ function onCircnameBlur() {
     }
 }
 const simulatorMobileStore = useSimulatorMobileStore()
+const propertiesPanelStore = usePropertiesPanelStore()
 
 function onProjnameBlur() {
     if (!(projectStore.project.name ?? '').trim()) {
