@@ -124,13 +124,13 @@ export default class ALU extends CircuitElement {
      */
     resolve() {
         if (this.controlSignalInput.value === 0) {
-            this.output.value = this.inp1.value & this.inp2.value
+            this.output.value = (this.inp1.value & this.inp2.value) >>> 0
             simulationArea.simulationQueue.add(this.output)
             this.carryOut.value = 0
             simulationArea.simulationQueue.add(this.carryOut)
             this.message = 'A&B'
         } else if (this.controlSignalInput.value === 1) {
-            this.output.value = this.inp1.value | this.inp2.value
+            this.output.value = (this.inp1.value | this.inp2.value) >>> 0
 
             simulationArea.simulationQueue.add(this.output)
             this.carryOut.value = 0
@@ -148,13 +148,13 @@ export default class ALU extends CircuitElement {
             this.message = 'ALU'
         } else if (this.controlSignalInput.value === 4) {
             this.message = 'A&~B'
-            this.output.value = this.inp1.value & this.flipBits(this.inp2.value)
+            this.output.value = (this.inp1.value & this.flipBits(this.inp2.value)) >>> 0
             simulationArea.simulationQueue.add(this.output)
             this.carryOut.value = 0
             simulationArea.simulationQueue.add(this.carryOut)
         } else if (this.controlSignalInput.value === 5) {
             this.message = 'A|~B'
-            this.output.value = this.inp1.value | this.flipBits(this.inp2.value)
+            this.output.value = (this.inp1.value | this.flipBits(this.inp2.value)) >>> 0
             simulationArea.simulationQueue.add(this.output)
             this.carryOut.value = 0
             simulationArea.simulationQueue.add(this.carryOut)
