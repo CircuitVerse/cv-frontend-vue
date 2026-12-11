@@ -147,10 +147,8 @@ function updatePreference(e: MouseEvent) {
     document.getElementById('edit')!.style.border = 'none'
     document.getElementById('edit')!.style.display = 'block'
     document.getElementById('edit')!.focus()
-    ;[, targetPref.value] = e.target!.closest('div')!.children as [
-        HTMLSpanElement,
-        HTMLSpanElement
-    ]
+    ;[, targetPref.value] = (e.target as HTMLElement).closest('div')!
+        .children as unknown as [HTMLSpanElement, HTMLSpanElement]
 }
 
 function updateEdit(e: KeyboardEvent) {
@@ -214,7 +212,11 @@ function updateEdit(e: KeyboardEvent) {
         pressedKeys.value = pressedKeys.value.split(' + ').reverse().join(' + ')
     }
 
-    warnOverride(pressedKeys.value, targetPref.value!, warning)
+    warnOverride(
+        pressedKeys.value,
+        targetPref.value!,
+        warning as unknown as HTMLInputElement
+    )
     if (checkRestricted(pressedKeys.value)) {
         warning.value =
             'The above combination is a system default shortcut & cannot be set.'
