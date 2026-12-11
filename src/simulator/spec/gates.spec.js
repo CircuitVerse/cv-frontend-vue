@@ -3,6 +3,7 @@ import load from '../src/data/load';
 import circuitData from './circuits/gates-circuitdata.json';
 import testData from './testData/gates-testdata.json';
 import { runAll } from '../src/testbench';
+import AndGate from '../src/modules/AndGate';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
 import { createRouter, createWebHistory } from 'vue-router';
@@ -111,5 +112,16 @@ describe('Simulator Gates Working', () => {
     test('XOR gate working', () => {
         const result = runAll(testData.xorGate);
         expect(result.summary.passed).toBe(4);
+    });
+    test('newBitWidth only accepts whole widths from 1 to 32', () => {
+        const gate = new AndGate(500, 500, globalScope, 'RIGHT', 2, 4);
+        for (const invalid of [0, -1, 33, NaN, 2.5]) {
+            gate.newBitWidth(invalid);
+            expect(gate.bitWidth).toBe(4);
+        }
+        gate.newBitWidth(8);
+        expect(gate.bitWidth).toBe(8);
+        expect(gate.output1.bitWidth).toBe(8);
+        gate.delete();
     });
 });

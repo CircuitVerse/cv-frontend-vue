@@ -592,9 +592,13 @@ export default function startListeners() {
                     simulationArea.lastSelected != undefined
                 ) {
                     if (simulationArea.lastSelected.bitWidth !== undefined) {
-                        simulationArea.lastSelected.newBitWidth(
-                            parseInt(prompt('Enter new bitWidth'), 10)
+                        const newWidth = parseInt(
+                            prompt('Enter new bitWidth'),
+                            10
                         )
+                        if (newWidth >= 1 && newWidth <= 32) {
+                            simulationArea.lastSelected.newBitWidth(newWidth)
+                        }
                     }
                 }
 
