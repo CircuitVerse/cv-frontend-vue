@@ -138,23 +138,36 @@ async function triggerBeautifyCircuit() {
     const originalHash = project.canonicalHash;
     console.log(`🔍 [beautifyCircuit] Original circuit canonical hash: ${originalHash}`);
 
-    // Keep locked components stationary - pass their positions as constraints
-    const lockedComponents = new Map();
+    // Keep locked components stationary - record their canonical IDs so each
+    // locked instance can be matched 1-to-1 after importCanonical rebuilds scopes.
+    const childHashes = new Map();
+    for (const [id, circuit] of Object.entries(project.circuits)) {
+      childHashes.set(Number(id), circuit.canonicalHash);
+    }
+
+    const lockedByScope = new Map();
     for (const scope of Object.values(getScopeList())) {
-      for (const key of Object.keys(scope)) {
+      const hasLocked = Object.keys(scope).some((key) => {
         const list = scope[key];
-        if (Array.isArray(list)) {
-          for (const comp of list) {
-            if (comp.isPositionLocked) {
-              lockedComponents.set(comp.id || `${scope.id}:${comp.objectType}`, { x: comp.x, y: comp.y });
-            }
-          }
+        return Array.isArray(list) && list.some((comp) => comp?.isPositionLocked);
+      });
+      if (!hasLocked) continue;
+
+      const { instanceToId } = await canonicaliseScopeWithInstanceMap(scope, childHashes);
+      const lockedMap = new Map();
+      for (const [comp, canonicalId] of instanceToId) {
+        if (comp?.isPositionLocked) {
+          lockedMap.set(canonicalId, { x: comp.x, y: comp.y });
         }
+      }
+      if (lockedMap.size > 0) {
+        lockedByScope.set(String(scope.id), lockedMap);
       }
     }
 
-    // Preserve subcircuitSymbol and subcircuitMetadata before clearing layout
-    const savedSubcircuitSymbol = activeCircuit.layout ? { ...activeCircuit.layout } : undefined;
+    // Preserve Scope-shaped layout (width, height, title_x, title_y, titleEnabled)
+    // and subcircuitMetadata before clearing canonical layout.
+    const savedSubcircuitSymbol = savedScopeState.get(activeCircuitId)?.subcircuitSymbol;
     const savedSubcircuitMetadata = new Map();
     for (const [key, value] of Object.entries(activeCircuit)) {
       if (key.endsWith("SubCircuitMetadata")) {
@@ -183,21 +196,18 @@ async function triggerBeautifyCircuit() {
       }
     }
 
-    // Apply locked component positions
-    for (const [compId, pos] of lockedComponents) {
-      const [scopeId, compType] = compId.split(":");
-      const scope = getScopeList()[scopeId];
-      if (scope) {
-        const list = scope[compType];
-        if (Array.isArray(list)) {
-          for (const comp of list) {
-            if ((comp.id || `${scope.id}:${comp.objectType}`) === compId) {
-              comp.x = pos.x;
-              comp.y = pos.y;
-              comp.update?.();
-            }
-          }
-        }
+    // Apply locked component positions to the exact matching rebuilt instances
+    for (const [scopeId, lockedMap] of lockedByScope) {
+      const rebuiltScope = getScopeList()[scopeId];
+      if (!rebuiltScope) continue;
+      const { instanceMap } = await canonicaliseScopeWithInstanceMap(rebuiltScope, childHashes);
+      for (const [canonicalId, pos] of lockedMap) {
+        const comp = instanceMap.get(canonicalId);
+        if (!comp) continue;
+        comp.x = pos.x;
+        comp.y = pos.y;
+        comp.isPositionLocked = true;
+        comp.update?.();
       }
     }
 
@@ -373,6 +383,37 @@ async function restorePreBeautifyState({
 }
 
 /**
+ * Collects child scope canonical hashes in dependency order so scopes containing
+ * SubCircuit components can be canonicalized without missing-child-hash errors.
+ */
+async function collectChildHashes(rootScope, scopeMap, precomputedProject) {
+  const childHashes = new Map();
+  if (precomputedProject?.circuits) {
+    for (const [id, circuit] of Object.entries(precomputedProject.circuits)) {
+      childHashes.set(Number(id), circuit.canonicalHash);
+    }
+    return childHashes;
+  }
+
+  const visited = new Set();
+  async function visit(scope) {
+    const numId = Number(scope.id);
+    if (visited.has(numId)) return;
+    visited.add(numId);
+    for (const sub of scope.SubCircuit ?? []) {
+      const childScope = scopeMap[String(sub.id)];
+      if (childScope) await visit(childScope);
+    }
+    if (scope !== rootScope) {
+      const { canonicalScope } = await canonicaliseScopeWithInstanceMap(scope, childHashes);
+      childHashes.set(numId, canonicalScope.canonicalHash);
+    }
+  }
+  await visit(rootScope);
+  return childHashes;
+}
+
+/**
  * Beautifies only the selected subset of components in the active circuit.
  * Unselected components remain at their current positions; wires crossing
  * the selection boundary are re-drawn orthogonally.
@@ -450,23 +491,16 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
       console.error("[partialBeautifyCircuit] Failed to capture original project:", e);
     }
 
+    const childHashes = await collectChildHashes(startingScope, getScopeList(), originalProject);
+
     const { canonicalScope, instanceMap, instanceToId } =
-      await canonicaliseScopeWithInstanceMap(startingScope);
+      await canonicaliseScopeWithInstanceMap(startingScope, childHashes);
     const { netlist } = canonicalScope;
     const { components, nets } = netlist;
 
     // Store original canonical hash for logic integrity verification
     const originalHash = canonicalScope.canonicalHash;
     console.log(`[partialBeautifyCircuit] Original circuit canonical hash: ${originalHash}`);
-
-    // Capture child hashes for SubCircuit canonicalization
-    const childHashes = new Map();
-    for (const comp of canonicalScope.netlist.components) {
-      if (comp.type === "SubCircuit" && comp.properties?.constructorParamaters?.[0]) {
-        const childId = Number(comp.properties.constructorParamaters[0]);
-        // Child hash would be available from project canonicalization
-      }
-    }
 
     // ── Progress: Beautification in progress ──
     showMessage("Beautifying selected components...");
@@ -508,7 +542,10 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
     // ── Progress: Post-Beautification Test Run ──
     showMessage("Post-beautification logic integrity test running...");
 
-    const { canonicalScope: newScope } = await canonicaliseScopeWithInstanceMap(startingScope);
+    const { canonicalScope: newScope } = await canonicaliseScopeWithInstanceMap(
+      startingScope,
+      childHashes,
+    );
     if (!isStartingScopeRegistered()) {
       console.warn("[partialBeautifyCircuit] Starting scope was replaced during verification, aborting");
       return;

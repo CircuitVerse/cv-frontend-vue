@@ -288,6 +288,7 @@ export type PartialBeautifyResult = { status: "applied" } | { status: "skipped";
 
 interface SpacePlan {
   safe: boolean;
+  blockedByLocked?: boolean;
   perComponentShift: Map<CVComponent, { dx: number; dy: number }>;
   dxLeft: number;
   dxRight: number;
@@ -323,6 +324,7 @@ function planSpaceForSelection(
   clearanceBox: BoundingBox,
   unselectedComponents: CVComponent[],
   stationaryObstacles: CVComponent[],
+  unselectedLocked: CVComponent[] = [],
 ): SpacePlan {
   const targetBox: BoundingBox = {
     minX: clearanceBox.minX - ROUTING_GUTTER,
@@ -330,6 +332,20 @@ function planSpaceForSelection(
     minY: clearanceBox.minY - ROUTING_GUTTER,
     maxY: clearanceBox.maxY + ROUTING_GUTTER,
   };
+
+  for (const locked of unselectedLocked) {
+    if (boxesOverlap(getComponentBox(locked), targetBox)) {
+      return {
+        safe: false,
+        blockedByLocked: true,
+        perComponentShift: new Map(),
+        dxLeft: 0,
+        dxRight: 0,
+        dyUp: 0,
+        dyDown: 0,
+      };
+    }
+  }
 
   let dxLeft = 0;
   let dxRight = 0;
@@ -1079,16 +1095,20 @@ export async function partialBeautifyCircuit(
   }
 
   const unselectedComponents: CVComponent[] = [];
+  const unselectedLocked: CVComponent[] = [];
   for (const comp of components) {
     if (selectedIds.has(comp.id)) continue;
     const inst = instanceMap.get(comp.id) as CVComponent | undefined;
-    if (inst) unselectedComponents.push(inst);
+    if (!inst) continue;
+    if (inst.isPositionLocked) unselectedLocked.push(inst);
+    else unselectedComponents.push(inst);
   }
-  // Stationary (locked) selected components keep their current positions and act
-  // as immovable obstacles for space-making and routing.
-  const stationaryObstacles: CVComponent[] = selectedComponents.filter(
-    (inst) => inst.isPositionLocked,
-  );
+  // Stationary (locked) components—both selected and unselected—keep their
+  // current positions and act as immovable obstacles for space-making and routing.
+  const stationaryObstacles: CVComponent[] = [
+    ...selectedComponents.filter((inst) => inst.isPositionLocked),
+    ...unselectedLocked,
+  ];
 
   // ── 2. Record true pre-beautify bounding box & centroid ──────────────────
   const selectedOldBox = unionBoxes(selectedComponents.map((inst) => getComponentBox(inst)));
@@ -1287,18 +1307,23 @@ export async function partialBeautifyCircuit(
     clearanceBox,
     unselectedComponents,
     stationaryObstacles,
+    unselectedLocked,
   );
   if (!spacePlan.safe) {
-    const overlapsUnselected = unselectedComponents.some((u) => {
-      const uBox = getComponentBox(u);
-      return Array.from(plannedPlacements.entries()).some(([inst, pt]) =>
-        boxesOverlap(getComponentBox(inst, pt.x, pt.y), uBox),
-      );
-    });
+    const overlapsUnselected =
+      spacePlan.blockedByLocked ||
+      unselectedComponents.some((u) => {
+        const uBox = getComponentBox(u);
+        return Array.from(plannedPlacements.entries()).some(([inst, pt]) =>
+          boxesOverlap(getComponentBox(inst, pt.x, pt.y), uBox),
+        );
+      });
     if (overlapsUnselected) {
       return {
         status: "skipped",
-        reason: "Surrounding components could not move without overlapping.",
+        reason: spacePlan.blockedByLocked
+          ? "Cannot make space without moving a locked component."
+          : "Surrounding components could not move without overlapping.",
       };
     }
   }
