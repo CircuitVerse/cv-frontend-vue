@@ -222,7 +222,7 @@ async function triggerBeautifyCircuit() {
     syncTestbenchWithScope(rebuiltScope);
 
     // ── Progress: Beautification Done ──
-    showMessage("✅ Beautification done");
+    showMessage("Beautification done");
 
     // ── Progress: Post-Beautification Test Run ──
     showMessage("🔬 Post-beautification logic integrity test running...");
@@ -231,11 +231,11 @@ async function triggerBeautifyCircuit() {
 
     if (newHash === originalHash) {
       // ── Progress: Test Verified ──
-      showMessage("✅ Test verified: logic integrity preserved");
-      console.log(`✅ [beautifyCircuit] Logic integrity VERIFIED: canonical hash preserved (${newHash})`);
+      showMessage("Test verified: logic integrity preserved");
+      console.log(`[beautifyCircuit] Logic integrity VERIFIED: canonical hash preserved (${newHash})`);
     } else {
       // ── Progress: Test Failed, Attempting Restoration ──
-      console.error(`❌ [beautifyCircuit] Logic integrity FAILED: hash changed!`);
+      console.error(`[beautifyCircuit] Logic integrity FAILED: hash changed!`);
       console.error(`   Original: ${originalHash}`);
       console.error(`   After:    ${newHash}`);
 
@@ -247,9 +247,9 @@ async function triggerBeautifyCircuit() {
       });
       if (restored) {
         // ── Progress: Restoration Succeeded ──
-        showError("❌ Test failed: logic integrity check failed — circuit restored");
+        showError("Test failed: logic integrity check failed — circuit restored");
       } else {
-        showError("❌ Test failed: logic integrity check failed — restoration failed");
+        showError("Test failed: logic integrity check failed — restoration failed");
       }
     }
   } catch (err) {
@@ -415,7 +415,7 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
 
   try {
     // ── Progress: Partial Beautification Start ──
-    showMessage("🎨 Partial Beautification started...");
+    showMessage("Partial Beautification started...");
 
     // Snapshot before-state so the operation is undoable.
     preBackup = JSON.stringify(backUp(startingScope));
@@ -457,7 +457,7 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
 
     // Store original canonical hash for logic integrity verification
     const originalHash = canonicalScope.canonicalHash;
-    console.log(`🔍 [partialBeautifyCircuit] Original circuit canonical hash: ${originalHash}`);
+    console.log(`[partialBeautifyCircuit] Original circuit canonical hash: ${originalHash}`);
 
     // Capture child hashes for SubCircuit canonicalization
     const childHashes = new Map();
@@ -469,7 +469,7 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
     }
 
     // ── Progress: Beautification in progress ──
-    showMessage("🔧 Beautifying selected components...");
+    showMessage("Beautifying selected components...");
 
     // Abort cleanly before mutating if startingScope was replaced/removed from
     // scopeList. Benign tab focus changes keep startingScope registered and proceed.
@@ -498,15 +498,15 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
 
     if (layoutResult?.status === "skipped") {
       console.warn(`[partialBeautifyCircuit] Skipped: ${layoutResult.reason}`);
-      showMessage(`⚠️ Partial beautification skipped: ${layoutResult.reason}`, 4000);
+      showMessage(`Partial beautification skipped: ${layoutResult.reason}`, 4000);
       return;
     }
 
     // ── Progress: Beautification Done ──
-    showMessage("✅ Partial beautification done");
+    showMessage("Partial beautification done");
 
     // ── Progress: Post-Beautification Test Run ──
-    showMessage("🔬 Post-beautification logic integrity test running...");
+    showMessage("Post-beautification logic integrity test running...");
 
     const { canonicalScope: newScope } = await canonicaliseScopeWithInstanceMap(startingScope);
     if (!isStartingScopeRegistered()) {
@@ -517,16 +517,16 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
 
     if (newHash === originalHash) {
       // ── Progress: Test Verified ──
-      showMessage("✅ Test verified: logic integrity preserved");
-      console.log(`✅ [partialBeautifyCircuit] Logic integrity VERIFIED: canonical hash preserved (${newHash})`);
+      showMessage("Test verified: logic integrity preserved");
+      console.log(`[partialBeautifyCircuit] Logic integrity VERIFIED: canonical hash preserved (${newHash})`);
       scheduleBackup(startingScope);
     } else {
       // Hash mismatch - circuit logic was altered, revert using full project re-import
-      console.error(`❌ [partialBeautifyCircuit] Logic integrity FAILED: hash changed!`);
+      console.error(`[partialBeautifyCircuit] Logic integrity FAILED: hash changed!`);
       console.error(`   Original: ${originalHash}`);
       console.error(`   After:    ${newHash}`);
 
-      console.log("🔄 [partialBeautifyCircuit] Reverting circuit to pre-beautification state...");
+      console.log("[partialBeautifyCircuit] Reverting circuit to pre-beautification state...");
       const restored = await restorePreBeautifyState({
         originalProject,
         nativeProjectBackup,
@@ -536,13 +536,13 @@ async function triggerPartialBeautifyCircuit(selectedComponents) {
 
       // Report restoration only after it succeeds
       if (restored) {
-        showError("❌ Test failed: logic integrity check failed — circuit restored");
+        showError("Test failed: logic integrity check failed — circuit restored");
       } else {
-        showError("❌ Test failed: logic integrity check failed — restoration failed");
+        showError("Test failed: logic integrity check failed — restoration failed");
       }
 
       // ── Progress: Try Full Beautification ──
-      showError("🔄 Partial beautification failed. Try full 'Beautify Circuit' (no selection) instead.", 5000);
+      showError("Partial beautification failed. Try full 'Beautify Circuit' (no selection) instead.", 5000);
     }
   } catch (err) {
     console.error("[partialBeautifyCircuit] Error:", err);
