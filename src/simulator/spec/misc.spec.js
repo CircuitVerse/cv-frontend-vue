@@ -8,7 +8,8 @@ import Adder from '../src/modules/Adder';
 import ALU from '../src/modules/ALU';
 import verilogMultiplier from '../src/modules/verilogMultiplier';
 import verilogPower from '../src/modules/verilogPower';
-import Scope from '../src/circuit';
+import Scope, { scopeList } from '../src/circuit';
+import Input from '../src/modules/Input';
 import { simulationArea } from '../src/simulationArea';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
@@ -164,6 +165,70 @@ describe('Simulator Misc-Elements Testing', () => {
                 expect([alu.output.value, alu.carryOut.value]).toEqual([sum, carry]);
             });
         }
+    });
+
+    describe('32-bit ALU AND output wired into addition', () => {
+        // A 32-bit bitwise result reaches the next element as a signed number:
+        // 0xFFFFFFFF & 0xFFFFFFFF arrives as -1. Adding 2 must still give
+        // sum 1 with a carry out.
+        function wiredAndPlusTwo(addElement) {
+            const scope = new Scope('WiredCarry');
+            scopeList[scope.id] = scope;
+            try {
+                const input = (y, width, value) => {
+                    const element = new Input(0, y, scope, 'RIGHT', width);
+                    element.state = value;
+                    return element;
+                };
+                const andAlu = new ALU(100, 0, scope, 'RIGHT', 32);
+                input(0, 32, 0xffffffff).output1.connect(andAlu.inp1);
+                input(40, 32, 0xffffffff).output1.connect(andAlu.inp2);
+                input(80, 3, 0).output1.connect(andAlu.controlSignalInput);
+
+                const target = addElement(scope);
+                const [inA, inB] = target.inputs;
+                andAlu.output.connect(inA);
+                input(120, 32, 2).output1.connect(inB);
+                if (target.control) {
+                    input(160, 3, 2).output1.connect(target.control);
+                }
+
+                // Run the event-driven simulation for this scope only.
+                simulationArea.simulationQueue.reset();
+                scope.addInputs();
+                while (!simulationArea.simulationQueue.isEmpty()) {
+                    simulationArea.simulationQueue.pop().resolve();
+                }
+                return [target.result.value, target.carryOut.value];
+            } finally {
+                delete scopeList[scope.id];
+            }
+        }
+
+        test('into an Adder', () => {
+            const result = wiredAndPlusTwo((scope) => {
+                const adder = new Adder(300, 0, scope, 'RIGHT', 32);
+                return {
+                    inputs: [adder.inpA, adder.inpB],
+                    result: adder.sum,
+                    carryOut: adder.carryOut,
+                };
+            });
+            expect(result).toEqual([1, 1]);
+        });
+
+        test('into an ALU in A+B mode', () => {
+            const result = wiredAndPlusTwo((scope) => {
+                const alu = new ALU(300, 0, scope, 'RIGHT', 32);
+                return {
+                    inputs: [alu.inp1, alu.inp2],
+                    control: alu.controlSignalInput,
+                    result: alu.output,
+                    carryOut: alu.carryOut,
+                };
+            });
+            expect(result).toEqual([1, 1]);
+        });
     });
 
     test('Splitter keeps its output widths when the bit width changes', () => {

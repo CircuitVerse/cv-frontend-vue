@@ -79,7 +79,10 @@ export default class Adder extends CircuitElement {
         }
         let carryIn = this.carryIn.value
         if (carryIn === undefined) carryIn = 0
-        const sum = this.inpA.value + this.inpB.value + carryIn
+        // Read both operands as unsigned. A 32-bit value produced by a bitwise
+        // operator (for example an ALU in AND mode) reaches this input as a
+        // negative number, e.g. 0xFFFFFFFF arrives as -1.
+        const sum = (this.inpA.value >>> 0) + (this.inpB.value >>> 0) + carryIn
 
         this.sum.value = (sum << (32 - this.bitWidth)) >>> (32 - this.bitWidth)
         // JavaScript shifts are taken modulo 32, so `sum >>> 32` is just `sum`.
