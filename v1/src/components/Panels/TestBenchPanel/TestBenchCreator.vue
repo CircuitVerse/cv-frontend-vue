@@ -224,8 +224,9 @@ const groups = reactive<Group[]>([
 
 const loadFromStore = () => {
     const { title, type } = testBenchStore.testbenchData.testData;
-    if (title) testTitle.value = title;
-    if (type) testType.value = type;
+    // A circuit with no test has an empty title and type, so fall back to the defaults
+    testTitle.value = title || t('simulator.panel_body.testbench_creator.untitled');
+    testType.value = type || 'comb';
 };
 
 watch(() => testBenchStore.showTestBenchCreator, (open) => {
@@ -245,8 +246,13 @@ watch(() => testBenchStore.testbenchData.testData.groups, () => {
 
     groups.splice(0, groups.length, ...values);
 
-    if (newGroups[0]) {
-        const { inputs, outputs } = newGroups[0];
+    // Read the displayed columns from the first group that has any, so an empty group does not
+    // hide a later group's columns. sendData gives these columns to an empty group, so group 0
+    // (which the runner binds) always has them.
+    const columnSource = newGroups.find(group => group.inputs.length > 0 || group.outputs.length > 0);
+
+    if (columnSource) {
+        const { inputs, outputs } = columnSource;
 
         inputsBandWidth.value.splice(0, inputsBandWidth.value.length, ...inputs.map(input => input.bitWidth));
         outputsBandWidth.value.splice(0, outputsBandWidth.value.length, ...outputs.map(output => output.bitWidth));
@@ -294,21 +300,23 @@ watch(testType, () => {
 
 const sendData = () => {
     const groupsData = groups.map(group => {
-        const inputsData = group.inputs.map((input, index) => {
-            return {
-                label: inputsName.value[index],
-                bitWidth: inputsBandWidth.value[index],
-                values: input
-            };
-        });
+        // A group with no columns yet gets the displayed columns (empty) so the runner can
+        // bind them. Any other group sends its own columns.
+        const isEmpty = group.inputs.length === 0 && group.outputs.length === 0;
+        const inputs = isEmpty ? inputsName.value.map(() => []) : group.inputs;
+        const outputs = isEmpty ? outputsName.value.map(() => []) : group.outputs;
 
-        const outputsData = group.outputs.map((output, index) => {
-            return {
-                label: outputsName.value[index],
-                bitWidth: outputsBandWidth.value[index],
-                values: output
-            };
-        });
+        const inputsData = inputs.map((values, index) => ({
+            label: inputsName.value[index],
+            bitWidth: inputsBandWidth.value[index],
+            values
+        }));
+
+        const outputsData = outputs.map((values, index) => ({
+            label: outputsName.value[index],
+            bitWidth: outputsBandWidth.value[index],
+            values
+        }));
 
         return {
             label: group.title,
