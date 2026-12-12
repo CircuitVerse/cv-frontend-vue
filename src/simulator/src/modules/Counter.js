@@ -72,11 +72,15 @@ export default class Counter extends CircuitElement {
                 : (1 << this.bitWidth) - 1
         var outputValue = this.value
 
-        // Increase value when clock is raised
-        if (this.clock.value != this.prevClockState && this.clock.value == 1) {
-            outputValue++
+        // Skip while the clock is undefined (e.g. after a forced reset),
+        // so it settling back to 1 isn't taken as a rising edge.
+        if (this.clock.value !== undefined) {
+            // Increase value when clock is raised
+            if (this.clock.value != this.prevClockState && this.clock.value == 1) {
+                outputValue++
+            }
+            this.prevClockState = this.clock.value
         }
-        this.prevClockState = this.clock.value
 
         // Limit to the effective maximum value; this also accounts for bitWidth changes.
         outputValue = outputValue % (maxValue + 1)
