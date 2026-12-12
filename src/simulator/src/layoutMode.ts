@@ -436,6 +436,7 @@ export function toggleLayoutMode() {
     tempBuffer = new LayoutBuffer();
     propertiesPanelStore.titleEnable.value = tempBuffer.layout.titleEnabled;
   }
+  (window as Window & { syncSliderFromScale?: () => void }).syncSliderFromScale?.();
   update(globalScope, true);
   scheduleUpdate();
 }
