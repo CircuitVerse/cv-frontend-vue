@@ -42,6 +42,7 @@ export function clockTick() {
   if (!simulationArea.clockEnabled) return;
   if (errorDetectedGet()) return;
   if (layoutModeGet()) return;
+  if (!globalScope) return; // Guard: globalScope may be undefined after failed beautification
   updateCanvasSet(true);
   globalScope.clockTick();
   plotArea.nextCycle();
@@ -52,21 +53,21 @@ export function clockTick() {
 /**
  * Helper function to show error
  */
-export function showError(error: string) {
+export function showError(error: string, duration?: number) {
   errorDetectedSet(true);
   // if error ha been shown return
   if (error === prevErrorMessage) return;
   prevErrorMessage = error;
 
-  useActions().showMessage(error, "error");
+  useActions().showMessage(error, "error", duration);
 }
 
 // Helper function to show message
-export function showMessage(mes: string) {
+export function showMessage(mes: string, duration?: number) {
   if (mes === prevShowMessage) return;
   prevShowMessage = mes;
 
-  useActions().showMessage(mes, "success");
+  useActions().showMessage(mes, "success", duration);
 }
 
 export function distance(x1: number, y1: number, x2: number, y2: number) {

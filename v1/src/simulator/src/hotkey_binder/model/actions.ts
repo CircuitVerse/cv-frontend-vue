@@ -66,8 +66,9 @@ export const checkUpdate = (): void => {
 };
 
 const syncKeys = (userK: KeyMap, defaultK: KeyMap): boolean => {
-  const hasAddedOrUpdated = addMissingKeys(userK, defaultK);
+  // Remove obsolete shortcuts first to avoid conflicts with new defaults
   const hasRemoved = removeObsoleteKeys(userK, defaultK);
+  const hasAddedOrUpdated = addMissingKeys(userK, defaultK);
 
   return hasAddedOrUpdated || hasRemoved;
 };
@@ -77,6 +78,11 @@ const addMissingKeys = (userK: KeyMap, defaultK: KeyMap): boolean => {
 
   for (const key of Object.keys(defaultK)) {
     if (!Object.hasOwn(userK, key)) {
+      const normalizedDefault = defaultK[key].replaceAll(" ", "");
+      const alreadyAssigned = Object.values(userK).some(
+        (value) => value.replaceAll(" ", "") === normalizedDefault,
+      );
+      if (alreadyAssigned) continue;
       userK[key] = defaultK[key];
       hasChanges = true;
     }

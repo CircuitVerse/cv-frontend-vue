@@ -15,8 +15,8 @@ export interface State {
     isVerilog?: boolean;
     focussed?: boolean;
   }[];
-  errorMessages: string[];
-  successMessages: string[];
+  errorMessages: Array<{ id: number; message: string; type: "error" }>;
+  successMessages: Array<{ id: number; message: string; type: "success" }>;
   circuit_name_clickable: boolean;
   dialogBox: {
     combinationalanalysis_dialog: boolean;
