@@ -54,6 +54,14 @@ export function updateThemeForStyle(themeName: string): void {
   if (selectedTheme === undefined) return;
 
   const html = document.documentElement;
+  Object.values(themeOptions).forEach((theme) => {
+    Object.keys(theme).forEach((property) => {
+      if (!(property in selectedTheme)) {
+        html.style.removeProperty(property);
+      }
+    });
+  });
+
   Object.keys(selectedTheme).forEach((property) => {
     html.style.setProperty(property, selectedTheme[property]);
   });
