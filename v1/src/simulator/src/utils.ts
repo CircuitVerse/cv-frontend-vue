@@ -42,6 +42,7 @@ export function clockTick() {
   if (!simulationArea.clockEnabled) return;
   if (errorDetectedGet()) return;
   if (layoutModeGet()) return;
+  if (!globalScope) return; // Guard: globalScope may be undefined after failed beautification
   updateCanvasSet(true);
   globalScope.clockTick();
   plotArea.nextCycle();

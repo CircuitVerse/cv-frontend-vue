@@ -72,23 +72,27 @@ function addEdge(
 
 /** Returns component bounds after accounting for its rotation. */
 function getBounds(instance: LayoutInstance): Bounds {
-  let left = instance.leftDimensionX;
-  let right = instance.rightDimensionX;
-  let up = instance.upDimensionY;
-  let down = instance.downDimensionY;
+  let left = instance.leftDimensionX ?? 0;
+  let right = instance.rightDimensionX ?? 0;
+  let up = instance.upDimensionY ?? 0;
+  let down = instance.downDimensionY ?? 0;
 
   if (!instance.directionFixed && !instance.overrideDirectionRotation) {
     if (instance.direction === "LEFT") {
       [left, right] = [right, left];
     } else if (instance.direction === "DOWN") {
-      [left, right, up, down] = [down, up, left, right];
+      // For DOWN: top extent becomes left edge, bottom extent becomes right edge.
+      // Horizontal extents map to vertical: left extent becomes up, right extent becomes down.
+      [left, right, up, down] = [up, down, left, right];
     } else if (instance.direction === "UP") {
-      [left, right, up, down] = [down, up, right, left];
+      // For UP: top extent becomes left edge, bottom extent becomes right edge.
+      // Horizontal extents map to vertical: right extent becomes up, left extent becomes down.
+      [left, right, up, down] = [up, down, right, left];
     }
   }
 
   // Include ports that extend beyond the component body.
-  for (const node of instance.nodeList) {
+  for (const node of instance.nodeList ?? []) {
     left = Math.max(left, -node.x);
     right = Math.max(right, node.x);
     up = Math.max(up, -node.y);
@@ -406,6 +410,45 @@ function addConnection(
   routing.connections.push([first, second]);
 }
 
+/** Removes degree-two bends which do not change an orthogonal route. */
+function removeCollinearNodes(routing: IntermediateNet): void {
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let nodeIndex = 0; nodeIndex < routing.nodes.length; nodeIndex++) {
+      const links = routing.connections
+        .map((connection, index) => ({ connection, index }))
+        .filter(({ connection }) => connection[0] === nodeIndex || connection[1] === nodeIndex);
+      if (links.length !== 2) continue;
+
+      const other = links.map(({ connection }) =>
+        connection[0] === nodeIndex ? connection[1] : connection[0],
+      );
+      if (typeof other[0] === "number" && typeof other[1] === "number") {
+        const first = routing.nodes[other[0]];
+        const middle = routing.nodes[nodeIndex];
+        const last = routing.nodes[other[1]];
+        if (
+          (first.x === middle.x && middle.x === last.x) ||
+          (first.y === middle.y && middle.y === last.y)
+        ) {
+          routing.connections = routing.connections.filter(
+            (_, index) => !links.some((link) => link.index === index),
+          );
+          addConnection(routing, new Set(), other[0], other[1]);
+          routing.nodes.splice(nodeIndex, 1);
+          routing.connections = routing.connections.map(([source, target]) => [
+            typeof source === "number" && source > nodeIndex ? source - 1 : source,
+            typeof target === "number" && target > nodeIndex ? target - 1 : target,
+          ]);
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+}
+
 /** Treats nearly equal ELK coordinates as aligned. */
 function sameCoordinate(first: number, second: number): boolean {
   return Math.abs(first - second) < 0.001;
@@ -531,6 +574,7 @@ export function buildIntermediateNodes(
     }
   }
 
+  for (const routing of Object.values(result)) removeCollinearNodes(routing);
   return result;
 }
 
