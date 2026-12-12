@@ -1231,8 +1231,14 @@ export async function partialBeautifyCircuit(
   // Resolve final candidate positions upfront, keeping locked components at
   // their real positions and nudging any unlocked component that would land on
   // a stationary (locked) obstacle before any wires are deleted.
+  // Keep `obstacleBoxes` (locked selected + locked unselected + placed selected)
+  // separate from `selectedBoxes` so unselected locked obstacles never inflate
+  // `actualSelectionBox` / `clearanceBox`.
   const lockedBoxes = stationaryObstacles.map((locked) => getComponentBox(locked));
-  const placedBoxes: BoundingBox[] = [...lockedBoxes];
+  const obstacleBoxes: BoundingBox[] = [...lockedBoxes];
+  const selectedBoxes: BoundingBox[] = selectedComponents
+    .filter((inst) => inst.isPositionLocked)
+    .map((inst) => getComponentBox(inst));
   const plannedPlacements = new Map<CVComponent, { x: number; y: number }>();
   let anyNudged = false;
 
@@ -1251,7 +1257,7 @@ export async function partialBeautifyCircuit(
     const candBox = getComponentBox(inst, candX, candY);
 
     if (stationaryObstacles.length > 0 && lockedBoxes.some((b) => boxesOverlap(candBox, b))) {
-      const clear = findClearPosition(inst, candX, candY, placedBoxes);
+      const clear = findClearPosition(inst, candX, candY, obstacleBoxes);
       if (!clear) {
         // No collision-free placement around locked obstacles: leave circuit unchanged.
         return {
@@ -1260,10 +1266,12 @@ export async function partialBeautifyCircuit(
         };
       }
       plannedPlacements.set(inst, clear);
-      placedBoxes.push(getComponentBox(inst, clear.x, clear.y));
+      const box = getComponentBox(inst, clear.x, clear.y);
+      obstacleBoxes.push(box);
+      selectedBoxes.push(box);
       anyNudged = true;
-    } else if (anyNudged && placedBoxes.some((b) => boxesOverlap(candBox, b))) {
-      const clear = findClearPosition(inst, candX, candY, placedBoxes);
+    } else if (anyNudged && obstacleBoxes.some((b) => boxesOverlap(candBox, b))) {
+      const clear = findClearPosition(inst, candX, candY, obstacleBoxes);
       if (!clear) {
         return {
           status: "skipped",
@@ -1271,16 +1279,19 @@ export async function partialBeautifyCircuit(
         };
       }
       plannedPlacements.set(inst, clear);
-      placedBoxes.push(getComponentBox(inst, clear.x, clear.y));
+      const box = getComponentBox(inst, clear.x, clear.y);
+      obstacleBoxes.push(box);
+      selectedBoxes.push(box);
     } else {
       plannedPlacements.set(inst, { x: candX, y: candY });
-      placedBoxes.push(getComponentBox(inst, candX, candY));
+      obstacleBoxes.push(candBox);
+      selectedBoxes.push(candBox);
     }
   }
 
   const actualSelectionBox =
-    placedBoxes.length > 0
-      ? unionBoxes(placedBoxes)
+    selectedBoxes.length > 0
+      ? unionBoxes(selectedBoxes)
       : {
           minX: elkBox.minX + offset.x,
           maxX: elkBox.maxX + offset.x,
