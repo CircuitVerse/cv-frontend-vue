@@ -1,5 +1,4 @@
 import { describe, test, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
-import { defineComponent } from "vue";
 import { createPinia, setActivePinia } from "pinia";
 import { mount } from "@vue/test-utils";
 import { createRouter, createWebHistory } from "vue-router";
@@ -10,8 +9,8 @@ import simulator from "#/pages/simulator.vue";
 import { setup } from "../src/setup";
 import { simulationArea } from "../src/simulationArea";
 import AndGate from "../src/modules/AndGate";
-import { useSimulatorShortcuts } from "#/composables/useSimulatorShortcuts";
-import { onCanvasMouseUp } from "../src/commands/pointer";
+import { onCanvasMouseUp, panStart } from "../src/commands/pointer";
+import { useSimulatorMobileStore } from "#/store/simulatorMobileStore";
 
 const undoSpy = vi.fn();
 vi.mock("../src/data/undo", async (importOriginal) => {
@@ -55,7 +54,7 @@ function simulateCanvasClick(element: InstanceType<typeof AndGate>): void {
 describe("v1 keyboard modifier-key synchronization and focus reset", () => {
   let pinia: ReturnType<typeof createPinia>;
   let router: ReturnType<typeof createRouter>;
-  let shortcutWrapper: ReturnType<typeof mount>;
+  let simulatorWrapper: ReturnType<typeof mount>;
 
   beforeAll(() => {
     pinia = createPinia();
@@ -93,7 +92,7 @@ describe("v1 keyboard modifier-key synchronization and focus reset", () => {
 
     global.globalScope = global.globalScope || {};
 
-    mount(simulator, {
+    simulatorWrapper = mount(simulator, {
       global: {
         plugins: [pinia, router, i18n, vuetify],
       },
@@ -101,14 +100,6 @@ describe("v1 keyboard modifier-key synchronization and focus reset", () => {
     });
 
     setup();
-
-    const ShortcutHost = defineComponent({
-      setup() {
-        useSimulatorShortcuts();
-        return () => null;
-      },
-    });
-    shortcutWrapper = mount(ShortcutHost);
   });
 
   beforeEach(() => {
@@ -249,8 +240,52 @@ describe("v1 keyboard modifier-key synchronization and focus reset", () => {
     input.remove();
   });
 
-  test("unmounting useSimulatorShortcuts cleans up blur and visibilitychange listeners", () => {
-    shortcutWrapper.unmount();
+  test("panStart restores held Shift on mouse gesture after blur and keeps it false if released", () => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Shift", keyCode: 16, shiftKey: true }),
+    );
+    expect(simulationArea.shiftDown).toBe(true);
+
+    window.dispatchEvent(new Event("blur"));
+    expect(simulationArea.shiftDown).toBe(false);
+
+    simulationArea.touch = false;
+    panStart(new MouseEvent("mousedown", { clientX: 50, clientY: 50, shiftKey: true }));
+    expect(simulationArea.shiftDown).toBe(true);
+
+    window.dispatchEvent(new Event("blur"));
+    expect(simulationArea.shiftDown).toBe(false);
+
+    panStart(new MouseEvent("mousedown", { clientX: 50, clientY: 50, shiftKey: false }));
+    expect(simulationArea.shiftDown).toBe(false);
+  });
+
+  test("mobile multi-select button clears its active state when focus is lost", async () => {
+    const mobileStore = useSimulatorMobileStore();
+    mobileStore.showMobileButtons = true;
+    mobileStore.showMobileView = true;
+    mobileStore.isVerilog = false;
+    await simulatorWrapper.vm.$nextTick();
+
+    const multiSelectBtn = simulatorWrapper.find(".cir-btn");
+    expect(multiSelectBtn.exists()).toBe(true);
+
+    await multiSelectBtn.trigger("mousedown");
+    expect(simulationArea.shiftDown).toBe(true);
+    expect((multiSelectBtn.element as HTMLElement).style.backgroundColor).toContain(
+      "var(--primary)",
+    );
+
+    window.dispatchEvent(new Event("blur"));
+    await simulatorWrapper.vm.$nextTick();
+    expect(simulationArea.shiftDown).toBe(false);
+    expect((multiSelectBtn.element as HTMLElement).style.backgroundColor).toContain(
+      "var(--bg-toggle-btn-primary)",
+    );
+  });
+
+  test("unmounting simulator page cleans up blur and visibilitychange listeners", () => {
+    simulatorWrapper.unmount();
     simulationArea.controlDown = true;
     simulationArea.shiftDown = true;
 

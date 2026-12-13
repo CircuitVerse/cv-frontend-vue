@@ -44,7 +44,9 @@ function isPointerOutsideCanvas(): boolean {
   );
 }
 
-function syncModifierKeys(event: KeyboardEvent): void {
+export function syncModifierKeys(
+  event: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "shiftKey">,
+): void {
   simulationArea.controlDown = Boolean(event.ctrlKey || event.metaKey);
   simulationArea.shiftDown = Boolean(event.shiftKey);
 }

@@ -188,6 +188,9 @@ export function pinchZoom(e, globalScope) {
   touch and mouse will change in future
  */
 export function panStart(e) {
+    if (!simulationArea.touch && e && 'shiftKey' in e) {
+        syncModifierKeys(e);
+    }
     coordinate = getCoordinate(e);
     simulationArea.mouseDown = true;
     // Deselect Input
