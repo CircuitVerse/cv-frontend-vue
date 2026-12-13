@@ -215,7 +215,7 @@ function updateEdit(e: KeyboardEvent) {
     warnOverride(
         pressedKeys.value,
         targetPref.value!,
-        warning as unknown as HTMLInputElement
+        warning
     )
     if (checkRestricted(pressedKeys.value)) {
         warning.value =
