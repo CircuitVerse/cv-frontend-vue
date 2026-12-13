@@ -825,7 +825,8 @@ export default class CircuitElement {
     newBitWidth(bitWidth) {
         if (this.fixedBitWidth) return
         if (this.bitWidth === undefined) return
-        if (this.bitWidth < 1) return
+        if (!Number.isInteger(bitWidth) || bitWidth < 1 || bitWidth > 32)
+            return
         this.bitWidth = bitWidth
         for (let i = 0; i < this.nodeList.length; i++) {
             this.nodeList[i].bitWidth = bitWidth
