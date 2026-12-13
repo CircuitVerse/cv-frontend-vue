@@ -322,6 +322,249 @@ export function panStop(e) {
     }
 }
 
+function syncModifierKeys(event) {
+    simulationArea.controlDown = Boolean(event.ctrlKey || event.metaKey)
+    simulationArea.shiftDown = Boolean(event.shiftKey)
+}
+
+function resetModifierKeys() {
+    simulationArea.controlDown = false
+    simulationArea.shiftDown = false
+}
+
+function handleWindowBlur() {
+    resetModifierKeys()
+}
+
+function handleVisibilityChange() {
+    if (document.hidden) {
+        resetModifierKeys()
+    }
+}
+
+function handleWindowKeyUp(e) {
+    scheduleUpdate(1)
+    syncModifierKeys(e)
+}
+
+function handleWindowKeyDown(e) {
+    syncModifierKeys(e)
+    if (document.activeElement.tagName == 'INPUT') return
+    if (document.activeElement != document.body) return
+
+    if (
+        simulationArea.controlDown &&
+        e.key.charCodeAt(0) == 122 &&
+        !simulationArea.shiftDown
+    ) {
+        // detect the special CTRL-Z code
+        undo()
+    }
+    if (
+        simulationArea.controlDown &&
+        e.key.charCodeAt(0) == 122 &&
+        simulationArea.shiftDown
+    ) {
+        // detect the special Cmd + shift + z code (macOs)
+        redo()
+    }
+    if (
+        simulationArea.controlDown &&
+        e.key.charCodeAt(0) == 121 &&
+        !simulationArea.shiftDown
+    ) {
+        // detect the special ctrl + Y code (windows)
+        redo()
+    }
+
+    if (listenToSimulator) {
+        // If mouse is focusing on input element, then override any action
+        if (document.activeElement.tagName == 'INPUT') {
+            return
+        }
+        // HACK TO REMOVE FOCUS ON PROPERTIES
+        if (document.activeElement.type == 'number') {
+            hideProperties()
+            showProperties(simulationArea.lastSelected)
+        }
+
+        errorDetectedSet(false)
+        updateSimulationSet(true)
+        updatePositionSet(true)
+
+        scheduleUpdate(1)
+        updateCanvasSet(true)
+        wireToBeCheckedSet(1)
+
+        if (
+            !(
+                simulationArea.mouseRawX < 0 ||
+                simulationArea.mouseRawY < 0 ||
+                simulationArea.mouseRawX > width ||
+                simulationArea.mouseRawY > height
+            )
+        ) {
+            // zoom in (+)
+            if (
+                (simulationArea.controlDown &&
+                    (e.keyCode == 187 || e.keyCode == 171)) ||
+                e.keyCode == 107
+            ) {
+                e.preventDefault()
+                ZoomIn()
+            }
+            // zoom out (-)
+            if (
+                (simulationArea.controlDown &&
+                    (e.keyCode == 189 || e.keyCode == 173)) ||
+                e.keyCode == 109
+            ) {
+                e.preventDefault()
+                ZoomOut()
+            }
+
+            // Fit view to selection (F)
+            // Guard: skip this shortcut if a component is actively handling keyboard input
+            if (
+                (e.key === 'f' || e.key === 'F') &&
+                !(
+                    simulationArea.lastSelected &&
+                    simulationArea.lastSelected.keyDown
+                )
+            ) {
+                e.preventDefault()
+                fitToSelection(getSelectedElements())
+                updateCanvasSet(true)
+                gridUpdateSet(true)
+                scheduleUpdate(1)
+                return
+            }
+        }
+
+        if (
+            simulationArea.lastSelected &&
+            simulationArea.lastSelected.keyDown
+        ) {
+            if (
+                e.key.toString().length == 1 ||
+                e.key.toString() == 'Backspace' ||
+                e.key.toString() == 'Enter'
+            ) {
+                simulationArea.lastSelected.keyDown(e.key.toString())
+                updateSimulationSet(true)
+                e.cancelBubble = true
+                e.returnValue = false
+
+                //e.stopPropagation works in Firefox.
+                if (e.stopPropagation) {
+                    e.stopPropagation()
+                    e.preventDefault()
+                }
+                return
+            }
+        }
+
+        if (
+            simulationArea.lastSelected &&
+            simulationArea.lastSelected.keyDown2
+        ) {
+            if (e.key.toString().length == 1) {
+                simulationArea.lastSelected.keyDown2(e.key.toString())
+                updateSimulationSet(true)
+                return
+            }
+        }
+
+        if (
+            simulationArea.lastSelected &&
+            simulationArea.lastSelected.keyDown3
+        ) {
+            if (
+                e.key.toString() != 'Backspace' &&
+                e.key.toString() != 'Delete'
+            ) {
+                simulationArea.lastSelected.keyDown3(e.key.toString())
+                updateSimulationSet(true)
+                return
+            }
+        }
+
+        if (
+            simulationArea.mouseRawX < 0 ||
+            simulationArea.mouseRawY < 0 ||
+            simulationArea.mouseRawX > width ||
+            simulationArea.mouseRawY > height
+        )
+            return
+
+        if (e.keyCode == 16) {
+            if (
+                simulationArea.lastSelected &&
+                !simulationArea.lastSelected.keyDown &&
+                simulationArea.lastSelected.objectType != 'Wire' &&
+                simulationArea.lastSelected.objectType !=
+                'CircuitElement' &&
+                !simulationArea.multipleObjectSelections.includes(
+                    simulationArea.lastSelected
+                )
+            ) {
+                simulationArea.multipleObjectSelections.push(
+                    simulationArea.lastSelected
+                )
+            }
+        }
+
+        // Detect offline save shortcut (CTRL+SHIFT+S)
+        if (
+            simulationArea.controlDown &&
+            e.keyCode == 83 &&
+            simulationArea.shiftDown
+        ) {
+            saveOffline()
+            e.preventDefault()
+        }
+
+        // Detect Select all Shortcut
+        if (
+            simulationArea.controlDown &&
+            (e.keyCode == 65 || e.keyCode == 97)
+        ) {
+            selectAll()
+            e.preventDefault()
+        }
+
+        // deselect all Shortcut
+        if (e.keyCode == 27) {
+            simulationArea.multipleObjectSelections = []
+            simulationArea.lastSelected = undefined
+            e.preventDefault()
+        }
+
+        if (
+            (e.keyCode == 113 || e.keyCode == 81) &&
+            simulationArea.lastSelected != undefined
+        ) {
+            if (simulationArea.lastSelected.bitWidth !== undefined) {
+                simulationArea.lastSelected.newBitWidth(
+                    parseInt(prompt('Enter new bitWidth'), 10)
+                )
+            }
+        }
+
+        if (
+            simulationArea.controlDown &&
+            (e.key == 'T' || e.key == 't')
+        ) {
+            // e.preventDefault(); //browsers normally open a new tab
+            simulationArea.changeClockTime(prompt('Enter Time:'))
+        }
+    }
+
+    if (e.keyCode == 8 || e.key == 'Delete') {
+        deleteSelected()
+    }
+}
+
 export default function startListeners() {
     $(document).on('keyup', (e) => {
         if (e.key === 'Escape') exitFullView()
@@ -371,248 +614,17 @@ export default function startListeners() {
             }
         })
 
-    window.addEventListener('keyup', (e) => {
-        scheduleUpdate(1)
-        simulationArea.shiftDown = e.shiftKey
-        if (e.keyCode == 16) {
-            simulationArea.shiftDown = false
-        }
-        if (e.key == 'Meta' || e.key == 'Control') {
-            simulationArea.controlDown = false
-        }
-    })
+    window.removeEventListener('keyup', handleWindowKeyUp)
+    window.addEventListener('keyup', handleWindowKeyUp)
 
-    window.addEventListener(
-        'keydown',
-        (e) => {
-            if (document.activeElement.tagName == 'INPUT') return
-            if (document.activeElement != document.body) return
+    window.removeEventListener('keydown', handleWindowKeyDown, true)
+    window.addEventListener('keydown', handleWindowKeyDown, true)
 
-            simulationArea.shiftDown = e.shiftKey
-            if (e.key == 'Meta' || e.key == 'Control') {
-                simulationArea.controlDown = true
-            }
+    window.removeEventListener('blur', handleWindowBlur)
+    window.addEventListener('blur', handleWindowBlur)
 
-            if (
-                simulationArea.controlDown &&
-                e.key.charCodeAt(0) == 122 &&
-                !simulationArea.shiftDown
-            ) {
-                // detect the special CTRL-Z code
-                undo()
-            }
-            if (
-                simulationArea.controlDown &&
-                e.key.charCodeAt(0) == 122 &&
-                simulationArea.shiftDown
-            ) {
-                // detect the special Cmd + shift + z code (macOs)
-                redo()
-            }
-            if (
-                simulationArea.controlDown &&
-                e.key.charCodeAt(0) == 121 &&
-                !simulationArea.shiftDown
-            ) {
-                // detect the special ctrl + Y code (windows)
-                redo()
-            }
-
-            if (listenToSimulator) {
-                // If mouse is focusing on input element, then override any action
-                if (document.activeElement.tagName == 'INPUT') {
-                    return
-                }
-                // HACK TO REMOVE FOCUS ON PROPERTIES
-                if (document.activeElement.type == 'number') {
-                    hideProperties()
-                    showProperties(simulationArea.lastSelected)
-                }
-
-                errorDetectedSet(false)
-                updateSimulationSet(true)
-                updatePositionSet(true)
-                simulationArea.shiftDown = e.shiftKey
-
-                if (e.key == 'Meta' || e.key == 'Control') {
-                    simulationArea.controlDown = true
-                }
-
-                scheduleUpdate(1)
-                updateCanvasSet(true)
-                wireToBeCheckedSet(1)
-
-                if (
-                    !(
-                        simulationArea.mouseRawX < 0 ||
-                        simulationArea.mouseRawY < 0 ||
-                        simulationArea.mouseRawX > width ||
-                        simulationArea.mouseRawY > height
-                    )
-                ) {
-                    // zoom in (+)
-                    if (
-                        (simulationArea.controlDown &&
-                            (e.keyCode == 187 || e.keyCode == 171)) ||
-                        e.keyCode == 107
-                    ) {
-                        e.preventDefault()
-                        ZoomIn()
-                    }
-                    // zoom out (-)
-                    if (
-                        (simulationArea.controlDown &&
-                            (e.keyCode == 189 || e.keyCode == 173)) ||
-                        e.keyCode == 109
-                    ) {
-                        e.preventDefault()
-                        ZoomOut()
-                    }
-
-                    // Fit view to selection (F)
-                    // Guard: skip this shortcut if a component is actively handling keyboard input
-                    if (
-                        (e.key === 'f' || e.key === 'F') &&
-                        !(
-                            simulationArea.lastSelected &&
-                            simulationArea.lastSelected.keyDown
-                        )
-                    ) {
-                        e.preventDefault()
-                        fitToSelection(getSelectedElements())
-                        updateCanvasSet(true)
-                        gridUpdateSet(true)
-                        scheduleUpdate(1)
-                        return
-                    }
-                }
-
-                if (
-                    simulationArea.lastSelected &&
-                    simulationArea.lastSelected.keyDown
-                ) {
-                    if (
-                        e.key.toString().length == 1 ||
-                        e.key.toString() == 'Backspace' ||
-                        e.key.toString() == 'Enter'
-                    ) {
-                        simulationArea.lastSelected.keyDown(e.key.toString())
-                        updateSimulationSet(true)
-                        e.cancelBubble = true
-                        e.returnValue = false
-
-                        //e.stopPropagation works in Firefox.
-                        if (e.stopPropagation) {
-                            e.stopPropagation()
-                            e.preventDefault()
-                        }
-                        return
-                    }
-                }
-
-                if (
-                    simulationArea.lastSelected &&
-                    simulationArea.lastSelected.keyDown2
-                ) {
-                    if (e.key.toString().length == 1) {
-                        simulationArea.lastSelected.keyDown2(e.key.toString())
-                        updateSimulationSet(true)
-                        return
-                    }
-                }
-
-                if (
-                    simulationArea.lastSelected &&
-                    simulationArea.lastSelected.keyDown3
-                ) {
-                    if (
-                        e.key.toString() != 'Backspace' &&
-                        e.key.toString() != 'Delete'
-                    ) {
-                        simulationArea.lastSelected.keyDown3(e.key.toString())
-                        updateSimulationSet(true)
-                        return
-                    }
-                }
-
-                if (
-                    simulationArea.mouseRawX < 0 ||
-                    simulationArea.mouseRawY < 0 ||
-                    simulationArea.mouseRawX > width ||
-                    simulationArea.mouseRawY > height
-                )
-                    return
-
-                if (e.keyCode == 16) {
-                    simulationArea.shiftDown = true
-                    if (
-                        simulationArea.lastSelected &&
-                        !simulationArea.lastSelected.keyDown &&
-                        simulationArea.lastSelected.objectType != 'Wire' &&
-                        simulationArea.lastSelected.objectType !=
-                        'CircuitElement' &&
-                        !simulationArea.multipleObjectSelections.includes(
-                            simulationArea.lastSelected
-                        )
-                    ) {
-                        simulationArea.multipleObjectSelections.push(
-                            simulationArea.lastSelected
-                        )
-                    }
-                }
-
-                // Detect offline save shortcut (CTRL+SHIFT+S)
-                if (
-                    simulationArea.controlDown &&
-                    e.keyCode == 83 &&
-                    simulationArea.shiftDown
-                ) {
-                    saveOffline()
-                    e.preventDefault()
-                }
-
-                // Detect Select all Shortcut
-                if (
-                    simulationArea.controlDown &&
-                    (e.keyCode == 65 || e.keyCode == 97)
-                ) {
-                    selectAll()
-                    e.preventDefault()
-                }
-
-                // deselect all Shortcut
-                if (e.keyCode == 27) {
-                    simulationArea.multipleObjectSelections = []
-                    simulationArea.lastSelected = undefined
-                    e.preventDefault()
-                }
-
-                if (
-                    (e.keyCode == 113 || e.keyCode == 81) &&
-                    simulationArea.lastSelected != undefined
-                ) {
-                    if (simulationArea.lastSelected.bitWidth !== undefined) {
-                        simulationArea.lastSelected.newBitWidth(
-                            parseInt(prompt('Enter new bitWidth'), 10)
-                        )
-                    }
-                }
-
-                if (
-                    simulationArea.controlDown &&
-                    (e.key == 'T' || e.key == 't')
-                ) {
-                    // e.preventDefault(); //browsers normally open a new tab
-                    simulationArea.changeClockTime(prompt('Enter Time:'))
-                }
-            }
-
-            if (e.keyCode == 8 || e.key == 'Delete') {
-                deleteSelected()
-            }
-        },
-        true
-    )
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
 
     document.getElementById('simulationArea').addEventListener('dblclick', e => {
         onDoubleClickorTap(e);
