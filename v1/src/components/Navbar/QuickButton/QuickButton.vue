@@ -129,7 +129,7 @@ function dragover(): void {
 .quick-btn > div > button:hover,
 .quick-btn > div > button:focus-visible {
   background-color: rgba(255, 255, 255, 0.2);
-  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.2);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.2) !important;
 }
 
 .drag-dot-svg {
