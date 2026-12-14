@@ -119,6 +119,20 @@ describe('Simulator Sequential Element Testing', () => {
         expect(simulationArea.clockEnabled).toBe(true);
     });
 
+    test('Running the testbench restores Clock Enabled even if a later group throws', () => {
+        const data = JSON.parse(JSON.stringify(testData.DFlipFlop));
+        data.groups.push({
+            label: 'Set 2',
+            inputs: [{ label: 'notInCircuit', bitWidth: 1, values: ['1'] }],
+            outputs: [],
+            n: 1,
+        });
+
+        changeClockEnable(true);
+        expect(() => runAll(data)).toThrow();
+        expect(simulationArea.clockEnabled).toBe(true);
+    });
+
     test('Counter fed by a flip-flop does not count on a forced reset', () => {
         const clk = new Input(0, 0, globalScope, 'RIGHT', 1);
         const high = new Input(0, 100, globalScope, 'RIGHT', 1);

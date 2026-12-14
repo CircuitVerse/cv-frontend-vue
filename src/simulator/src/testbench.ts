@@ -469,50 +469,52 @@ export function runAll(data: TestData, scope = globalScope) {
   const clockWasEnabled = simulationArea.clockEnabled;
   changeClockEnable(false);
 
-  const { inputs, outputs, reset } = bindIO(data, scope);
-  let totalCases = 0;
-  let passedCases = 0;
+  try {
+    const { inputs, outputs, reset } = bindIO(data, scope);
+    let totalCases = 0;
+    let passedCases = 0;
 
-  data.groups.forEach((group) => {
-    // for (const output of group.outputs) output.results = [];
-    group.outputs.forEach((output) => (output.results = []));
-    for (let case_i = 0; case_i < group.n; case_i++) {
-      totalCases++;
-      // Set and propagate the inputs
-      setInputValues(inputs, group, case_i, scope);
-      // If sequential, trigger clock now
-      if (data.type === "seq") tickClock(scope);
-      // Get output values
-      const caseResult = getOutputValues(data, outputs);
-      // Put the results in the data
+    data.groups.forEach((group) => {
+      // for (const output of group.outputs) output.results = [];
+      group.outputs.forEach((output) => (output.results = []));
+      for (let case_i = 0; case_i < group.n; case_i++) {
+        totalCases++;
+        // Set and propagate the inputs
+        setInputValues(inputs, group, case_i, scope);
+        // If sequential, trigger clock now
+        if (data.type === "seq") tickClock(scope);
+        // Get output values
+        const caseResult = getOutputValues(data, outputs);
+        // Put the results in the data
 
-      let casePassed = true; // Tracks if current case passed or failed
+        let casePassed = true; // Tracks if current case passed or failed
 
-      caseResult.forEach((_, outName) => {
-        // TODO: find() is not the best idea because of O(n)
-        const output = group.outputs.find((dataOutput) => dataOutput.label.trim() === outName);
-        output?.results?.push(caseResult.get(outName));
+        caseResult.forEach((_, outName) => {
+          // TODO: find() is not the best idea because of O(n)
+          const output = group.outputs.find((dataOutput) => dataOutput.label.trim() === outName);
+          output?.results?.push(caseResult.get(outName));
 
-        if (output?.values[case_i] !== caseResult.get(outName)) casePassed = false;
-      });
+          if (output?.values[case_i] !== caseResult.get(outName)) casePassed = false;
+        });
 
-      // If current case passed, then increment passedCases
-      if (casePassed) passedCases++;
-    }
+        // If current case passed, then increment passedCases
+        if (casePassed) passedCases++;
+      }
 
-    // If sequential, trigger reset at the end of group (set)
-    if (data.type === "seq") triggerReset(reset, scope); // qs. why scope is not passed?
-  });
+      // If sequential, trigger reset at the end of group (set)
+      if (data.type === "seq") triggerReset(reset, scope); // qs. why scope is not passed?
+    });
 
-  // Tests done, put the clocks back as the user had them
-  changeClockEnable(clockWasEnabled);
-
-  // Return results
-  const results: Results = {
-    detailed: data,
-    summary: { passed: passedCases, total: totalCases },
-  };
-  return results;
+    // Return results
+    const results: Results = {
+      detailed: data,
+      summary: { passed: passedCases, total: totalCases },
+    };
+    return results;
+  } finally {
+    // Tests done (or one threw), put the clocks back as the user had them
+    changeClockEnable(clockWasEnabled);
+  }
 }
 
 /**
@@ -530,13 +532,16 @@ function runSingleCombinational(testbenchData: TestBenchData, scope) {
   const clockWasEnabled = simulationArea.clockEnabled;
   changeClockEnable(false);
 
-  // Set input values according to the test
-  setInputValues(inputs, group, caseIndex, scope);
-  // Check output values
-  const result = getOutputValues(data, outputs);
-  // Put the clocks back as the user had them
-  changeClockEnable(clockWasEnabled);
-  return result;
+  try {
+    // Set input values according to the test
+    setInputValues(inputs, group, caseIndex, scope);
+    // Check output values
+    const result = getOutputValues(data, outputs);
+    return result;
+  } finally {
+    // Put the clocks back as the user had them, even if the test threw
+    changeClockEnable(clockWasEnabled);
+  }
 }
 
 /**
@@ -555,21 +560,23 @@ function runSingleSequential(testbenchData: TestBenchData, scope) {
   const clockWasEnabled = simulationArea.clockEnabled;
   changeClockEnable(false);
 
-  // Trigger reset
-  triggerReset(reset, scope);
+  try {
+    // Trigger reset
+    triggerReset(reset, scope);
 
-  // Run the test and tests above in the same group
-  for (let case_i = 0; case_i <= caseIndex; case_i++) {
-    setInputValues(inputs, group, case_i, scope);
-    tickClock(scope);
+    // Run the test and tests above in the same group
+    for (let case_i = 0; case_i <= caseIndex; case_i++) {
+      setInputValues(inputs, group, case_i, scope);
+      tickClock(scope);
+    }
+
+    const result = getOutputValues(data, outputs);
+
+    return result;
+  } finally {
+    // Put the clocks back as the user had them, even if the test threw
+    changeClockEnable(clockWasEnabled);
   }
-
-  const result = getOutputValues(data, outputs);
-
-  // Put the clocks back as the user had them
-  changeClockEnable(clockWasEnabled);
-
-  return result;
 }
 
 type openCreatorType = "create" | "edit" | "result";
