@@ -1,5 +1,6 @@
 import { setup } from '../src/setup';
-import load from '../src/data/load';
+import load, { loadScope } from '../src/data/load';
+import { backUp } from '../src/data/backupCircuit';
 import circuitData from './circuits/misc-circuitdata.json';
 import testData from './testData/misc-testdata.json';
 import { runAll } from '../src/testbench';
@@ -118,6 +119,64 @@ describe('Simulator Misc-Elements Testing', () => {
         expect(matrix.columnNode.bitWidth).toBe(3);
         expect(matrix.rowNode.label).toBe('ROW (3 bits)');
         expect(matrix.columnNode.label).toBe('COLUMN (3 bits)');
+    });
+
+    test.each([
+        [1, 8, 1, 3],
+        [8, 1, 3, 1],
+        [1, 1, 1, 1],
+        [3, 5, 2, 3],
+    ])('loading an RGB LED Matrix %i x %i repairs legacy address pins and preserves connections', (rows, columns, rowWidth, columnWidth) => {
+        const source = new Scope('Saved matrix');
+        const matrix = new RGBLedMatrix(200, 200, source, { rows, columns });
+        const rowInput = new Input(400, 100, source, 'LEFT', rowWidth);
+        const columnInput = new Input(400, 200, source, 'LEFT', columnWidth);
+        rowInput.output1.connect(matrix.rowNode);
+        columnInput.output1.connect(matrix.columnNode);
+
+        const data = JSON.parse(JSON.stringify(backUp(source)));
+        const savedPins = data.RGBLedMatrix[0].customData.nodes;
+        // Reproduce the address nodes written by versions before the minimum-width fix.
+        if (rows === 1) {
+            data.allNodes[savedPins.rowNode].bitWidth = 0;
+            data.allNodes[savedPins.rowNode].label = 'ROW (0 bits)';
+        }
+        if (columns === 1) {
+            data.allNodes[savedPins.columnNode].bitWidth = 0;
+            data.allNodes[savedPins.columnNode].label = 'COLUMN (0 bits)';
+        }
+
+        const restoredScope = new Scope('Restored matrix');
+        loadScope(restoredScope, data);
+        const restored = restoredScope.RGBLedMatrix[0];
+        const restoredRowInput = restoredScope.Input[0].output1;
+        const restoredColumnInput = restoredScope.Input[1].output1;
+
+        expect(restored.rowNode).toBe(restoredScope.allNodes[savedPins.rowNode]);
+        expect(restored.columnNode).toBe(restoredScope.allNodes[savedPins.columnNode]);
+        expect(restored.rowNode.connections).toEqual([restoredRowInput]);
+        expect(restored.columnNode.connections).toEqual([restoredColumnInput]);
+        expect(restoredRowInput.connections).toEqual([restored.rowNode]);
+        expect(restoredColumnInput.connections).toEqual([restored.columnNode]);
+        expect(restoredScope.wires).toHaveLength(source.wires.length);
+        expect(restoredScope.wires.every(wire =>
+            wire.node1.connections.includes(wire.node2) &&
+            wire.node2.connections.includes(wire.node1)
+        )).toBe(true);
+        expect(restored.rowNode.bitWidth).toBe(rowWidth);
+        expect(restored.columnNode.bitWidth).toBe(columnWidth);
+        expect(restored.rowNode.label).toBe(`ROW (${rowWidth} bits)`);
+        expect(restored.columnNode.label).toBe(`COLUMN (${columnWidth} bits)`);
+
+        restoredRowInput.value = 0;
+        restoredRowInput.resolve();
+        restoredColumnInput.value = 0;
+        restoredColumnInput.resolve();
+        expect(restored.rowNode.value).toBe(0);
+        expect(restored.columnNode.value).toBe(0);
+        restored.colorNode.value = 0x112233;
+        restored.resolve();
+        expect(restored.colors[0][0]).toBe(0x112233);
     });
 
     test('load circuitData', () => {
