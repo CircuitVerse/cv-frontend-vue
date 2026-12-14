@@ -251,6 +251,44 @@ describe('data dir working', () => {
         }
     });
 
+    describe('undo and redo keyboard shortcuts', () => {
+        const pressWithControl = (key, shiftKey = false) => {
+            window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Control', ctrlKey: true, shiftKey }));
+            window.dispatchEvent(new KeyboardEvent('keydown', { key, ctrlKey: true, shiftKey }));
+            window.dispatchEvent(new KeyboardEvent('keyup', { key: 'Control', shiftKey }));
+        };
+
+        const prepareTwoBackups = () => {
+            load(decoderCircuitData);
+            scheduleBackup();
+            globalScope.Input[0].state = globalScope.Input[0].state === 1 ? 0 : 1;
+            scheduleBackup();
+        };
+
+        test.each([
+            ['Ctrl + Z', 'z'],
+            ['Ctrl + Z with Caps Lock', 'Z'],
+        ])('%s undoes', (_name, key) => {
+            prepareTwoBackups();
+            const backups = globalScope.backups.length;
+            pressWithControl(key);
+            expect(globalScope.backups.length).toBe(backups - 1);
+            expect(globalScope.history.length).toBe(1);
+        });
+
+        test.each([
+            ['Ctrl + Shift + Z', 'Z', true],
+            ['Ctrl + Y', 'y', false],
+            ['Ctrl + Y with Caps Lock', 'Y', false],
+        ])('%s redoes', (_name, key, shiftKey) => {
+            prepareTwoBackups();
+            undo();
+            expect(globalScope.history.length).toBe(1);
+            pressWithControl(key, shiftKey);
+            expect(globalScope.history.length).toBe(0);
+        });
+    });
+
     test('save updated circuit_data', () => {
         window.logixProjectId = decoderCircuitData.projectId;
         expect(() => save()).not.toThrow();
