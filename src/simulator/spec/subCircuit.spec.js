@@ -1,4 +1,9 @@
 import { setup } from '../src/setup';
+import { newCircuit, switchCircuit } from '../src/circuit';
+import { copy, paste } from '../src/events';
+import SubCircuit from '../src/subcircuit';
+import Input from '../src/modules/Input';
+import Output from '../src/modules/Output';
 import load from '../src/data/load';
 import circuitData from './circuits/subCircuit-circuitdata.json';
 import { runAll } from '../src/testbench';
@@ -81,5 +86,27 @@ describe('SubCircuit Testing', () => {
     test('subCircuit working', () => {
         const result = runAll(testData.subCircuit);
         expect(result.summary.passed).toBe(8);
+    });
+
+    test('pasting a subcircuit into a circuit it contains is rejected', () => {
+        // C: Input -> Output
+        const c = newCircuit('C', undefined);
+        const input = new Input(0, 0, c, 'RIGHT', 1);
+        const output = new Output(100, 0, c, 'LEFT', 1);
+        input.output1.connect(output.inp1);
+        // B contains C, A contains B
+        const b = newCircuit('B', undefined);
+        new SubCircuit(100, 100, b, c.id);
+        new Input(0, 0, b, 'RIGHT', 1);
+        const a = newCircuit('A', undefined);
+        const bInA = new SubCircuit(100, 100, a, b.id);
+
+        // Copy B from A and paste it into C
+        const data = copy([bInA]);
+        switchCircuit(c.id);
+        paste(data);
+
+        expect(c.SubCircuit.length).toBe(0);
+        expect(() => c.getDependencies()).not.toThrow();
     });
 });
