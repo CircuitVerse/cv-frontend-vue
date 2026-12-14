@@ -1,11 +1,11 @@
 <template>
     <ModuleProperty
-        v-if="!propertiesPanelStore.inLayoutMode"
+        v-if="!propertiesPanelStore.inLayoutMode || propertiesPanelStore.panelType == 3"
         :panel-body-data="toRaw(propertiesPanelStore.propertiesPanelObj)"
         :panel-type="propertiesPanelStore.panelType"
         :panel-body-header="propertiesPanelStore.panelBodyHeader"
     />
-    <LayoutProperty v-else />
+    <LayoutProperty v-if="propertiesPanelStore.inLayoutMode" v-show = "propertiesPanelStore.panelType !== 3" />
 </template>
 
 <script lang="ts" setup>
@@ -24,3 +24,9 @@ onMounted(() => {
     setupPanelListeners('#moduleProperty')
 })
 </script>
+
+<style scoped>
+.moduleProperty.below-layout-dialog {
+    top: calc(var(--tabs-height, 30px) + 420px);
+}
+</style>

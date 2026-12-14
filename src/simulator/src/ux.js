@@ -202,7 +202,7 @@ export function objectPropertyAttributeUpdate() {
 }
 
 export function objectPropertyAttributeCheckedUpdate() {
-    if (this.name === 'toggleLabelInLayoutMode') return // Hack to prevent toggleLabelInLayoutMode from toggling twice
+    if (this.name === 'toggleLabelInLayoutMode' && event.type !== 'change') return // Hack to prevent toggleLabelInLayoutMode from toggling twice
     scheduleUpdate()
     updateCanvasSet(true)
     updateSimulationSet(true)
