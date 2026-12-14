@@ -2,6 +2,7 @@ import { TestData } from "#/store/testBenchStore";
 import { showMessage } from "#/simulator/src/utils";
 import { useTestBenchStore, TestBenchData } from "#/store/testBenchStore";
 import { changeClockEnable } from "#/simulator/src/sequential";
+import { simulationArea } from "#/simulator/src/simulationArea";
 import { play } from "#/simulator/src/engine";
 import { confirmOption } from "#/utils/confirm";
 import { escapeHtml } from "#/simulator/src/utils";
@@ -465,6 +466,7 @@ interface Results {
 export function runAll(data: TestData, scope = globalScope) {
   // Stop the clocks
   // TestBench will now take over clock toggling
+  const clockWasEnabled = simulationArea.clockEnabled;
   changeClockEnable(false);
 
   const { inputs, outputs, reset } = bindIO(data, scope);
@@ -502,8 +504,8 @@ export function runAll(data: TestData, scope = globalScope) {
     if (data.type === "seq") triggerReset(reset, scope); // qs. why scope is not passed?
   });
 
-  // Tests done, restart the clocks
-  changeClockEnable(true);
+  // Tests done, put the clocks back as the user had them
+  changeClockEnable(clockWasEnabled);
 
   // Return results
   const results: Results = {
@@ -525,14 +527,15 @@ function runSingleCombinational(testbenchData: TestBenchData, scope: any) {
   const group = data.groups[groupIndex];
 
   // Stop the clocks
+  const clockWasEnabled = simulationArea.clockEnabled;
   changeClockEnable(false);
 
   // Set input values according to the test
   setInputValues(inputs, group, caseIndex, scope);
   // Check output values
   const result = getOutputValues(data, outputs);
-  // Restart the clocks
-  changeClockEnable(true);
+  // Put the clocks back as the user had them
+  changeClockEnable(clockWasEnabled);
   return result;
 }
 
@@ -549,6 +552,7 @@ function runSingleSequential(testbenchData: TestBenchData, scope: any) {
   const group = data.groups[groupIndex];
 
   // Stop the clocks
+  const clockWasEnabled = simulationArea.clockEnabled;
   changeClockEnable(false);
 
   // Trigger reset
@@ -562,8 +566,8 @@ function runSingleSequential(testbenchData: TestBenchData, scope: any) {
 
   const result = getOutputValues(data, outputs);
 
-  // Restart the clocks
-  changeClockEnable(true);
+  // Put the clocks back as the user had them
+  changeClockEnable(clockWasEnabled);
 
   return result;
 }

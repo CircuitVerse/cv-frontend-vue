@@ -3,6 +3,8 @@ import load from '../src/data/load';
 import circuitData from './circuits/sequential-circuitdata.json';
 import testData from './testData/sequential-testdata.json';
 import { runAll } from '../src/testbench';
+import { changeClockEnable } from '../src/sequential';
+import { simulationArea } from '../src/simulationArea';
 import { play } from '../src/engine';
 import Input from '../src/modules/Input';
 import DflipFlop from '../src/sequential/DflipFlop';
@@ -105,6 +107,16 @@ describe('Simulator Sequential Element Testing', () => {
     test('T Flip Flop working', () => {
         const result = runAll(testData.TFlipFlop);
         expect(result.summary.passed).toBe(4);
+    });
+
+    test('Running the testbench keeps the user\'s Clock Enabled setting', () => {
+        changeClockEnable(false);
+        runAll(testData.DFlipFlop);
+        expect(simulationArea.clockEnabled).toBe(false);
+
+        changeClockEnable(true);
+        runAll(testData.DFlipFlop);
+        expect(simulationArea.clockEnabled).toBe(true);
     });
 
     test('Counter fed by a flip-flop does not count on a forced reset', () => {
