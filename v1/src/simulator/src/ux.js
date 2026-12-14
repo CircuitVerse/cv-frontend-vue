@@ -196,6 +196,9 @@ export function objectPropertyAttributeUpdate() {
     }
     if (simulationArea.lastSelected && simulationArea.lastSelected[this.name]) {
         simulationArea.lastSelected[this.name](value)
+            if (simulationArea.lastSelected.labelDirection) {
+                $('#labelDirectionValue').val(simulationArea.lastSelected.labelDirection)
+            }
     } else {
         circuitProperty[this.name](value)
     }

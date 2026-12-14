@@ -150,6 +150,7 @@ export default class Output extends CircuitElement {
      */
     newDirection(dir) {
         if (dir === this.direction) return
+        const useDefaultLabelDir = this.labelDirection === oppositeDirection[this.direction]
         this.direction = dir
         this.inp1.refresh()
         if (dir === 'RIGHT' || dir === 'LEFT') {
@@ -161,7 +162,9 @@ export default class Output extends CircuitElement {
         }
 
         this.inp1.refresh()
-        this.labelDirection = oppositeDirection[this.direction]
+        if (useDefaultLabelDir) {
+            this.labelDirection = oppositeDirection[this.direction]
+        }
     }
 
     /**
