@@ -109,6 +109,10 @@
                         simulationArea.touch = true;
                         panStop(e)
                     }"
+                    @touchcancel="(e) => {
+                        simulationArea.touch = true;
+                        panStop(e)
+                    }"
                     @touchmove="(e) => {
                         simulationArea.touch = true;
                         panMove(e)
@@ -272,7 +276,7 @@ import { paste } from '#/simulator/src/events'
 import  { panStart, panMove, panStop } from '#/simulator/src/listeners'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { useState } from '#/store/SimulatorStore/state'
-import { reactive, ref, watch } from 'vue'
+import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 
 const simulatorMobileStore = useSimulatorMobileStore()
 const selectMultiple = ref(false)
@@ -305,6 +309,28 @@ const pasteBtnClick = () => {
 const propertiesBtnClick = () => {
     simulatorMobileStore.showPropertiesPanel = !simulatorMobileStore.showPropertiesPanel
 }
+
+const onWindowMouseUp = (e: MouseEvent) => {
+    if (!simulationArea.mouseDown || simulationArea.touch) return
+    simulationArea.touch = false
+    panStop(e)
+}
+
+const onWindowTouchEnd = (e: TouchEvent) => {
+    if (!simulationArea.mouseDown || !simulationArea.touch || e.touches.length > 0) return
+    simulationArea.touch = true
+    panStop(e)
+}
+
+onMounted(() => {
+    window.addEventListener('mouseup', onWindowMouseUp)
+    window.addEventListener('touchend', onWindowTouchEnd)
+})
+
+onUnmounted(() => {
+    window.removeEventListener('mouseup', onWindowMouseUp)
+    window.removeEventListener('touchend', onWindowTouchEnd)
+})
 </script>
 
 <style scoped>
