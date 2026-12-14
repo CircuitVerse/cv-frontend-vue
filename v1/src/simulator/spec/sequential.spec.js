@@ -127,4 +127,14 @@ describe('Simulator Sequential Element Testing', () => {
         play(globalScope, true);
         expect(counter.value).toBe(1);
     });
+
+    test('Run All resets the circuit before each sequential group', () => {
+        // Leave every T flip-flop holding 1, as if it had been clocked before the run.
+        globalScope.TflipFlop.forEach((flipFlop) => {
+            flipFlop.masterState = 1;
+            flipFlop.slaveState = 1;
+        });
+        const result = runAll(testData.TFlipFlop);
+        expect(result.summary.passed).toBe(4);
+    });
 });

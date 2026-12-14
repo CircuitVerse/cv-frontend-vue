@@ -474,6 +474,9 @@ export function runAll(data: TestData, scope = globalScope) {
   data.groups.forEach((group) => {
     // for (const output of group.outputs) output.results = [];
     group.outputs.forEach((output) => (output.results = []));
+    // Start each sequential group from a reset circuit, as runSingleSequential does,
+    // so leftover state from earlier clocking does not change the results.
+    if (data.type === "seq") triggerReset(reset, scope);
     for (let case_i = 0; case_i < group.n; case_i++) {
       totalCases++;
       // Set and propagate the inputs
