@@ -182,9 +182,9 @@ export default class RGBLedMatrix extends CircuitElement {
         }
 
         // Reposition the single-pixel nodes
-        this.rowNode.bitWidth = Math.ceil(Math.log2(rows))
+        this.rowNode.bitWidth = Math.max(1, Math.ceil(Math.log2(rows)))
         this.rowNode.label = 'ROW (' + this.rowNode.bitWidth + ' bits)'
-        this.columnNode.bitWidth = Math.ceil(Math.log2(columns))
+        this.columnNode.bitWidth = Math.max(1, Math.ceil(Math.log2(columns)))
         this.columnNode.label = 'COLUMN (' + this.columnNode.bitWidth + ' bits)'
         var singlePixelNodePadding = rows > 1 ? nodeOffsetY : nodeOffsetY - 10
         var singlePixelNodeDistance = rows <= 2 ? 10 : ledHeight

@@ -10,6 +10,7 @@ import verilogMultiplier from '../src/modules/verilogMultiplier';
 import verilogPower from '../src/modules/verilogPower';
 import Scope, { scopeList } from '../src/circuit';
 import Input from '../src/modules/Input';
+import RGBLedMatrix from '../src/modules/RGBLedMatrix';
 import { simulationArea } from '../src/simulationArea';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
@@ -80,6 +81,43 @@ describe('Simulator Misc-Elements Testing', () => {
         });
 
         setup();
+    });
+
+    test.each([
+        [1, 8, 1, 3],
+        [8, 1, 3, 1],
+        [1, 1, 1, 1],
+        [2, 2, 1, 1],
+        [3, 5, 2, 3],
+    ])('RGB LED Matrix %i x %i uses valid address pin widths', (rows, columns, rowWidth, columnWidth) => {
+        const matrix = new RGBLedMatrix(200, 200, globalScope, { rows, columns });
+
+        expect(matrix.rowNode.bitWidth).toBe(rowWidth);
+        expect(matrix.columnNode.bitWidth).toBe(columnWidth);
+        expect(matrix.rowNode.label).toBe(`ROW (${rowWidth} bits)`);
+        expect(matrix.columnNode.label).toBe(`COLUMN (${columnWidth} bits)`);
+    });
+
+    test('RGB LED Matrix preserves address pins when resizing to and from a single cell', () => {
+        const matrix = new RGBLedMatrix(200, 200, globalScope);
+        const rowNode = matrix.rowNode;
+        const columnNode = matrix.columnNode;
+
+        matrix.changeRows(1);
+        matrix.changeColumns(1);
+        expect(matrix.rowNode.bitWidth).toBe(1);
+        expect(matrix.columnNode.bitWidth).toBe(1);
+        expect(matrix.rowNode.label).toBe('ROW (1 bits)');
+        expect(matrix.columnNode.label).toBe('COLUMN (1 bits)');
+
+        matrix.changeRows(8);
+        matrix.changeColumns(8);
+        expect(matrix.rowNode).toBe(rowNode);
+        expect(matrix.columnNode).toBe(columnNode);
+        expect(matrix.rowNode.bitWidth).toBe(3);
+        expect(matrix.columnNode.bitWidth).toBe(3);
+        expect(matrix.rowNode.label).toBe('ROW (3 bits)');
+        expect(matrix.columnNode.label).toBe('COLUMN (3 bits)');
     });
 
     test('load circuitData', () => {
