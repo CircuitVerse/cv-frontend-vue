@@ -137,10 +137,14 @@ export default class ALU extends CircuitElement {
             simulationArea.simulationQueue.add(this.carryOut)
             this.message = 'A|B'
         } else if (this.controlSignalInput.value === 2) {
-            const sum = this.inp1.value + this.inp2.value
+            // Read both operands as unsigned: a 32-bit value from a bitwise
+            // operator arrives as a negative number (0xFFFFFFFF as -1).
+            const sum = (this.inp1.value >>> 0) + (this.inp2.value >>> 0)
             this.output.value =
                 (sum << (32 - this.bitWidth)) >>> (32 - this.bitWidth)
-            this.carryOut.value = +(sum >>> this.bitWidth !== 0)
+            // JavaScript shifts are taken modulo 32, so `sum >>> 32` is just `sum`.
+            // Compare against 2 ** bitWidth so the carry is also correct at 32 bits.
+            this.carryOut.value = +(sum >= 2 ** this.bitWidth)
             simulationArea.simulationQueue.add(this.carryOut)
             simulationArea.simulationQueue.add(this.output)
             this.message = 'A+B'
