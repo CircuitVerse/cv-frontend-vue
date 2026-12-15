@@ -328,6 +328,7 @@ const sendData = () => {
 }
 
 const addTestToGroup = (index: number) => {
+    if (inputsName.value.length === 0 || outputsName.value.length === 0) return;
     const group = groups[index];
     for (let i = 0; i < inputsBandWidth.value.length; i++) {
         if (group.inputs.length === i)
