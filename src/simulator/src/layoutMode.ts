@@ -410,6 +410,7 @@ export function toggleLayoutMode() {
   const simulatorMobileStore = toRefs(useSimulatorMobileStore());
   const propertiesPanelStore = toRefs(usePropertiesPanelStore());
   prevPropertyObjSet(undefined);
+  simulationArea.lastSelected = undefined;
   $(".objectPropertyAttribute").unbind("change keyup paste click");
 
   if (layoutModeGet()) {
