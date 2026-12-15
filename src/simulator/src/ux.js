@@ -201,7 +201,7 @@ export function objectPropertyAttributeUpdate() {
     }
 }
 
-export function objectPropertyAttributeCheckedUpdate() {
+export function objectPropertyAttributeCheckedUpdate(event) {
     if (this.name === 'toggleLabelInLayoutMode' && event.type !== 'change') return // Hack to prevent toggleLabelInLayoutMode from toggling twice
     scheduleUpdate()
     updateCanvasSet(true)
