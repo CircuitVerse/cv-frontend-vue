@@ -273,7 +273,7 @@ import ElementsPanelMobile from './Panels/ElementsPanel/ElementsPanelMobile.vue'
 import PropertiesPanelMobile from './Panels/PropertiesPanel/PropertiesPanelMobile.vue'
 import { simulationArea } from '#/simulator/src/simulationArea'
 import { paste } from '#/simulator/src/events'
-import  { panStart, panMove, panStop } from '#/simulator/src/listeners'
+import  { panStart, panMove, panStop, onCanvasMouseUp } from '#/simulator/src/listeners'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { useState } from '#/store/SimulatorStore/state'
 import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
@@ -314,6 +314,7 @@ const onWindowMouseUp = (e: MouseEvent) => {
     if (!simulationArea.mouseDown || simulationArea.touch) return
     simulationArea.touch = false
     panStop(e)
+    onCanvasMouseUp()
 }
 
 const onWindowTouchEnd = (e: TouchEvent) => {

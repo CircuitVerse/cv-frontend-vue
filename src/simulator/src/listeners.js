@@ -229,6 +229,10 @@ export function panStart(e) {
  */
 
 export function panMove(e) {
+    if (simulationArea.mouseDown && !simulationArea.touch && e instanceof MouseEvent && e.buttons === 0) {
+        panStop(e);
+        onCanvasMouseUp();
+    }
     // If only one  it touched
     // pan left or right
     if (!simulationArea.touch || e.touches.length === 1) {
@@ -326,6 +330,41 @@ export function panStop(e) {
     }
 }
 
+export function onCanvasMouseUp() {
+    if (simulationArea.lastSelected) {
+        simulationArea.lastSelected.newElement = false
+    }
+    // handling restricted circuit elements
+    if (
+        simulationArea.lastSelected &&
+        restrictedElements.includes(
+            simulationArea.lastSelected.objectType
+        ) &&
+        !globalScope.restrictedCircuitElementsUsed.includes(
+            simulationArea.lastSelected.objectType
+        )
+    ) {
+        globalScope.restrictedCircuitElementsUsed.push(
+            simulationArea.lastSelected.objectType
+        )
+        updateRestrictedElementsList()
+    }
+
+    // deselect multible elements with click
+    if (
+        !simulationArea.shiftDown &&
+        simulationArea.multipleObjectSelections.length > 0
+    ) {
+        if (
+            !simulationArea.multipleObjectSelections.includes(
+                simulationArea.lastSelected
+            )
+        ) {
+            simulationArea.multipleObjectSelections = []
+        }
+    }
+}
+
 export default function startListeners() {
     $(document).on('keyup', (e) => {
         if (e.key === 'Escape') exitFullView()
@@ -340,39 +379,8 @@ export default function startListeners() {
 
     document
         .getElementById('simulationArea')
-        .addEventListener('mouseup', (e) => {
-            if (simulationArea.lastSelected) {
-                simulationArea.lastSelected.newElement = false
-            }
-            // handling restricted circuit elements
-            if (
-                simulationArea.lastSelected &&
-                restrictedElements.includes(
-                    simulationArea.lastSelected.objectType
-                ) &&
-                !globalScope.restrictedCircuitElementsUsed.includes(
-                    simulationArea.lastSelected.objectType
-                )
-            ) {
-                globalScope.restrictedCircuitElementsUsed.push(
-                    simulationArea.lastSelected.objectType
-                )
-                updateRestrictedElementsList()
-            }
-
-            // deselect multible elements with click
-            if (
-                !simulationArea.shiftDown &&
-                simulationArea.multipleObjectSelections.length > 0
-            ) {
-                if (
-                    !simulationArea.multipleObjectSelections.includes(
-                        simulationArea.lastSelected
-                    )
-                ) {
-                    simulationArea.multipleObjectSelections = []
-                }
-            }
+        .addEventListener('mouseup', () => {
+            onCanvasMouseUp()
         })
 
     window.addEventListener('keyup', (e) => {

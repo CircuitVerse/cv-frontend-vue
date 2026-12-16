@@ -71,6 +71,7 @@ function onWindowMouseUp(e: MouseEvent) {
     if (!simulationArea.mouseDown || simulationArea.touch) return
     simulationArea.touch = false
     panStop(e)
+    onCanvasMouseUp()
 }
 
 function onWindowTouchEnd(e: TouchEvent) {

@@ -7,16 +7,40 @@ import vuetify from "#/plugins/vuetify";
 import { routes } from "#/router";
 import simulator from "#/pages/simulator.vue";
 import { simulationArea } from "#/simulator/src/simulationArea";
+import { objectSelectionSet } from "#/simulator/src/engine";
 import { useSimulatorMobileStore } from "#/store/simulatorMobileStore";
 import * as pointerCommands from "#/simulator/src/commands/pointer";
 
-vi.mock("codemirror", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("codemirror")>();
-  return { ...actual, fromTextArea: vi.fn(() => ({ setValue: () => {} })) };
+vi.mock("codemirror", () => {
+  const cm = { fromTextArea: vi.fn(() => ({ setValue: vi.fn() })), commands: {} };
+  return { default: cm, ...cm };
 });
 vi.mock("codemirror-editor-vue3", () => ({ defineSimpleMode: vi.fn() }));
 
 type Pt = { clientX: number; clientY: number };
+const p = (clientX: number, clientY: number): Pt => ({ clientX, clientY });
+const scope = () =>
+  (globalThis as any).globalScope as {
+    ox: number;
+    oy: number;
+    restrictedCircuitElementsUsed: string[];
+  };
+
+const makeRestrictedTarget = (objectType = "RestrictedGate") => {
+  let writes = 0;
+  const target = {
+    objectType,
+    _newElement: true,
+    get newElement() {
+      return this._newElement;
+    },
+    set newElement(val: boolean) {
+      writes += 1;
+      this._newElement = val;
+    },
+  };
+  return { target, getWrites: () => writes };
+};
 
 const mouse = (target: EventTarget, type: string, clientX: number, clientY: number, buttons = 0) =>
   target.dispatchEvent(
@@ -43,27 +67,31 @@ describe("Canvas pointer release outside #simulationArea (v1)", () => {
   let canvas: HTMLCanvasElement;
   let navbar: HTMLElement;
 
-  const startPan = (mode: "mouse" | "touch", x1 = 100, y1 = 100, x2 = 160, y2 = 140) => {
+  const tap = (el: EventTarget = canvas, x = 100, y = 100) => {
+    touch(el, "touchstart", [p(x, y)]);
+    touch(el, "touchend", [], [p(x, y)]);
+  };
+
+  const startPan = (mode: "mouse" | "touch", x2 = 160, y2 = 140, buttons = 1) => {
     if (mode === "mouse") {
-      mouse(canvas, "mousedown", x1, y1, 1);
+      mouse(canvas, "mousedown", 100, 100, buttons);
       vi.advanceTimersByTime(120);
-      mouse(canvas, "mousemove", x2, y2, 1);
+      mouse(canvas, "mousemove", x2, y2, buttons);
     } else {
-      touch(canvas, "touchstart", [{ clientX: x1, clientY: y1 }]);
+      touch(canvas, "touchstart", [p(100, 100)]);
       vi.advanceTimersByTime(120);
-      touch(canvas, "touchmove", [{ clientX: x2, clientY: y2 }]);
+      touch(canvas, "touchmove", [p(x2, y2)]);
     }
     vi.advanceTimersByTime(50);
   };
 
   const assertNoGhostPan = (mode: "mouse" | "touch") => {
-    const ox = globalScope.ox;
-    const oy = globalScope.oy;
+    const { ox, oy } = scope();
     if (mode === "mouse") mouse(canvas, "mousemove", 260, 240, 0);
-    else touch(canvas, "touchmove", [{ clientX: 260, clientY: 240 }]);
+    else touch(canvas, "touchmove", [p(260, 240)]);
     vi.advanceTimersByTime(250);
-    expect(globalScope.ox).toBe(ox);
-    expect(globalScope.oy).toBe(oy);
+    expect(scope().ox).toBe(ox);
+    expect(scope().oy).toBe(oy);
     expect(simulationArea.mouseDown).toBe(false);
     expect(canvas.style.cursor).not.toBe("grabbing");
   };
@@ -76,7 +104,7 @@ describe("Canvas pointer release outside #simulationArea (v1)", () => {
     document.body.appendChild(elem);
 
     const emptyRect = { x: 0, y: 0, width: 0, height: 0, top: 0, right: 0, bottom: 0, left: 0 };
-    global.document.createRange = vi.fn(() => ({
+    document.createRange = vi.fn(() => ({
       setEnd: vi.fn(),
       setStart: vi.fn(),
       getBoundingClientRect: vi.fn(() => emptyRect),
@@ -89,7 +117,7 @@ describe("Canvas pointer release outside #simulationArea (v1)", () => {
 
     localStorage.setItem("tutorials_tour_done", "true");
     (window as any).logixProjectId = 0;
-    (global as any).globalScope = (global as any).globalScope || {};
+    (globalThis as any).globalScope = (globalThis as any).globalScope || {};
 
     wrapper = mount(simulator, {
       global: { plugins: [pinia, router, i18n, vuetify] },
@@ -103,45 +131,94 @@ describe("Canvas pointer release outside #simulationArea (v1)", () => {
     vi.useFakeTimers();
     simulationArea.mouseDown = false;
     simulationArea.touch = false;
+    simulationArea.shiftDown = false;
+    objectSelectionSet(false);
     simulationArea.selected = false;
     simulationArea.lastSelected = undefined;
-    simulationArea.hover = undefined;
-    globalScope.ox = 0;
-    globalScope.oy = 0;
+    simulationArea.multipleObjectSelections = [];
+    (simulationArea as { hover: unknown }).hover = undefined;
+    scope().ox = 0;
+    scope().oy = 0;
+    scope().restrictedCircuitElementsUsed = [];
+    (window as any).restrictedElements = [];
+    document.getElementById("restrictedElementsDiv--list")?.remove();
     canvas.style.cursor = "default";
     vi.restoreAllMocks();
   });
 
-  afterAll(() => {
-    wrapper.unmount();
-  });
+  afterAll(() => wrapper.unmount());
 
-  // Behaviour 1: ghost mouse pan on .navbar and window
+  // Behaviour 1: ghost mouse pan on .navbar and window (immediate state covers window mouseup)
   it.each([
-    [".navbar", () => navbar, 200, 10],
-    ["window", () => window, -20, -20],
-  ])("stops panning and resets cursor when mouseup occurs on %s", (_label, getTarget, rx, ry) => {
-    startPan("mouse", 100, 100, 200, 200);
-    expect(globalScope.ox).toBe(100);
-    expect(globalScope.oy).toBe(100);
-    expect(canvas.style.cursor).toBe("grabbing");
+    [".navbar", () => navbar, 200, 10, false, 0, true],
+    ["window", () => window, -20, -20, false, 0, false],
+    [".navbar (shift held)", () => navbar, 200, 10, true, 2, false],
+  ])(
+    "stops panning, resets cursor, and finalizes release when mouseup occurs on %s",
+    (_label, getTarget, rx, ry, shiftDown, expectedSelLen, checkRestricted) => {
+      simulationArea.shiftDown = shiftDown;
+      simulationArea.multipleObjectSelections = [{ id: "el1" }, { id: "el2" }] as any;
+      startPan("mouse", 200, 200);
+      expect(scope()).toMatchObject(shiftDown ? { ox: 0, oy: 0 } : { ox: 100, oy: 100 });
+      expect(canvas.style.cursor).toBe("grabbing");
 
-    mouse(getTarget(), "mouseup", rx, ry, 0);
-    vi.advanceTimersByTime(50);
+      let restricted: ReturnType<typeof makeRestrictedTarget> | undefined;
+      if (checkRestricted) {
+        const listEl = document.createElement("span");
+        listEl.id = "restrictedElementsDiv--list";
+        document.body.appendChild(listEl);
+        (window as any).restrictedElements = ["RestrictedGate"];
+        restricted = makeRestrictedTarget();
+        simulationArea.lastSelected = restricted.target as any;
+      }
 
-    expect(simulationArea.mouseDown).toBe(false);
-    expect(simulationArea.touch).toBe(false);
-    expect(canvas.style.cursor).toBe("default");
+      mouse(getTarget(), "mouseup", rx, ry, 0);
+      vi.advanceTimersByTime(50);
+
+      // Immediate state before mouse returns to canvas
+      expect(simulationArea.mouseDown).toBe(false);
+      expect(simulationArea.touch).toBe(false);
+      expect(canvas.style.cursor).toBe("default");
+      expect(simulationArea.multipleObjectSelections).toHaveLength(expectedSelLen);
+      if (restricted) {
+        expect(restricted.target.newElement).toBe(false);
+        expect(restricted.getWrites()).toBe(1);
+        expect(scope().restrictedCircuitElementsUsed).toEqual(["RestrictedGate"]);
+      }
+      assertNoGhostPan("mouse");
+    },
+  );
+
+  // Behaviour 9: lost release after blur/focus -> mousemove with buttons: 0
+  it("ends stale mouse gesture on buttonless mousemove after focus loss without mouseup", () => {
+    simulationArea.multipleObjectSelections = [{ id: "el1" }, { id: "el2" }] as any;
+    startPan("mouse", 180, 150);
+    expect(scope()).toMatchObject({ ox: 80, oy: 50 });
+
+    window.dispatchEvent(new Event("blur"));
+    window.dispatchEvent(new Event("focus"));
     assertNoGhostPan("mouse");
+    expect(simulationArea.multipleObjectSelections).toHaveLength(0);
   });
 
-  // Behaviour 1 (touch): single-finger touchend outside canvas
-  it("stops touch panning when touchend occurs on .navbar outside canvas", () => {
-    startPan("touch", 100, 100, 160, 140);
-    expect(globalScope.ox).toBe(60);
-    expect(globalScope.oy).toBe(40);
+  // Behaviour 10 (mouse): held buttons (1, 2, 4) keep panning
+  it.each([1, 2, 4])(
+    "continues panning during mousemove when buttons === %i is held",
+    (buttons) => {
+      startPan("mouse", 150, 130, buttons);
+      expect(simulationArea.mouseDown).toBe(true);
+      expect(scope()).toMatchObject({ ox: 50, oy: 30 });
+      expect(canvas.style.cursor).toBe("grabbing");
+    },
+  );
 
-    touch(navbar, "touchend", [], [{ clientX: 160, clientY: 10 }]);
+  // Behaviour 1 (touch) & 10 (touch): touch pan is not ended by panMove guard, ends on navbar touchend
+  it("stops touch panning when touchend occurs on .navbar outside canvas", () => {
+    startPan("touch", 160, 140);
+    expect(simulationArea.mouseDown).toBe(true);
+    expect(scope()).toMatchObject({ ox: 60, oy: 40 });
+
+    touch(navbar, "touchend", [], [p(160, 10)]);
     vi.advanceTimersByTime(50);
 
     expect(simulationArea.mouseDown).toBe(false);
@@ -150,14 +227,26 @@ describe("Canvas pointer release outside #simulationArea (v1)", () => {
   });
 
   // Behaviour 2: normal canvas release control
-  it("ends pan on normal canvas mouseup without invoking panStop twice", () => {
+  it("ends pan on normal canvas mouseup without invoking panStop or bookkeeping twice", () => {
     const panStopSpy = vi.spyOn(pointerCommands, "panStop");
-    startPan("mouse", 100, 100, 180, 150);
+    const listEl = document.createElement("span");
+    listEl.id = "restrictedElementsDiv--list";
+    document.body.appendChild(listEl);
+    (window as any).restrictedElements = ["RestrictedGate"];
+    const restricted = makeRestrictedTarget();
+
+    simulationArea.multipleObjectSelections = [{ id: "el1" }, { id: "el2" }] as any;
+    startPan("mouse", 180, 150);
+    simulationArea.lastSelected = restricted.target as any;
 
     mouse(canvas, "mouseup", 180, 150, 0);
     vi.advanceTimersByTime(50);
 
     expect(panStopSpy).toHaveBeenCalledTimes(1);
+    expect(restricted.target.newElement).toBe(false);
+    expect(restricted.getWrites()).toBe(1);
+    expect(scope().restrictedCircuitElementsUsed).toEqual(["RestrictedGate"]);
+    expect(simulationArea.multipleObjectSelections).toHaveLength(0);
     expect(canvas.style.cursor).toBe("default");
     assertNoGhostPan("mouse");
   });
@@ -176,57 +265,40 @@ describe("Canvas pointer release outside #simulationArea (v1)", () => {
     expect(simulationArea.touch).toBe(true);
   });
 
-  // Behaviour 4: multi-touch navbar tap does not end canvas pan; A's release does
-  it("keeps finger A touch pan active when finger B releases on .navbar, then ends on A release", () => {
-    startPan("touch", 100, 100, 150, 130);
-    touch(
-      navbar,
-      "touchstart",
-      [
-        { clientX: 150, clientY: 130 },
-        { clientX: 200, clientY: 10 },
-      ],
-      [{ clientX: 200, clientY: 10 }],
-    );
-    touch(navbar, "touchend", [{ clientX: 150, clientY: 130 }], [{ clientX: 200, clientY: 10 }]);
-    vi.advanceTimersByTime(50);
+  // Behaviour 4 & 6: multi-touch finger B touchend/touchcancel on .navbar does not end finger A
+  it.each(["touchend", "touchcancel"])(
+    "keeps finger A touch pan active when finger B on .navbar receives %s, then ends on A release",
+    (bEvent) => {
+      startPan("touch", 150, 130);
+      touch(navbar, "touchstart", [p(150, 130), p(200, 10)], [p(200, 10)]);
+      touch(navbar, bEvent, bEvent === "touchend" ? [p(150, 130)] : [], [p(200, 10)]);
+      vi.advanceTimersByTime(50);
 
-    expect(simulationArea.mouseDown).toBe(true);
-    touch(canvas, "touchmove", [{ clientX: 210, clientY: 170 }]);
-    vi.advanceTimersByTime(50);
-    expect(globalScope.ox).toBe(110);
-    expect(globalScope.oy).toBe(70);
+      expect(simulationArea.mouseDown).toBe(true);
+      touch(canvas, "touchmove", [p(210, 170)]);
+      vi.advanceTimersByTime(50);
+      expect(scope()).toMatchObject({ ox: 110, oy: 70 });
 
-    touch(canvas, "touchend", [], [{ clientX: 210, clientY: 170 }]);
-    vi.advanceTimersByTime(50);
-    expect(simulationArea.mouseDown).toBe(false);
-  });
+      touch(canvas, "touchend", [], [p(210, 170)]);
+      vi.advanceTimersByTime(50);
+      expect(simulationArea.mouseDown).toBe(false);
+    },
+  );
 
-  // Behaviour 5: canvas touchcancel ends gesture with B in touches, skips tap & clears lastTap
+  // Behaviour 5: canvas touchcancel ends gesture with B in touches, preserves selection, prevents dblclick
   it("ends canvas gesture on canvas touchcancel with B in touches, preserves selection, and prevents dblclick", () => {
     const panStopSpy = vi.spyOn(pointerCommands, "panStop");
     const dblclickSpy = vi.fn();
     simulationArea.multipleObjectSelections = [{ id: "keep-me" }] as any;
 
-    // Arm lastTap within 500ms
-    touch(canvas, "touchstart", [{ clientX: 100, clientY: 100 }]);
-    touch(canvas, "touchend", [], [{ clientX: 100, clientY: 100 }]);
+    tap();
     vi.advanceTimersByTime(100);
     panStopSpy.mockClear();
 
-    // Start A on canvas and B on .navbar, then cancel A
-    touch(canvas, "touchstart", [{ clientX: 100, clientY: 100 }]);
-    touch(
-      navbar,
-      "touchstart",
-      [
-        { clientX: 100, clientY: 100 },
-        { clientX: 200, clientY: 10 },
-      ],
-      [{ clientX: 200, clientY: 10 }],
-    );
+    touch(canvas, "touchstart", [p(100, 100)]);
+    touch(navbar, "touchstart", [p(100, 100), p(200, 10)], [p(200, 10)]);
     simulationArea.lastSelected = { dblclick: dblclickSpy } as any;
-    touch(canvas, "touchcancel", [{ clientX: 200, clientY: 10 }], [{ clientX: 100, clientY: 100 }]);
+    touch(canvas, "touchcancel", [p(200, 10)], [p(100, 100)]);
     vi.advanceTimersByTime(50);
 
     expect(simulationArea.mouseDown).toBe(false);
@@ -235,48 +307,25 @@ describe("Canvas pointer release outside #simulationArea (v1)", () => {
     expect(dblclickSpy).not.toHaveBeenCalled();
     expect(simulationArea.multipleObjectSelections).toHaveLength(1);
 
-    // B releases on .navbar: must not call panStop or trigger dblclick
     panStopSpy.mockClear();
     simulationArea.lastSelected = { dblclick: dblclickSpy } as any;
-    touch(navbar, "touchend", [], [{ clientX: 200, clientY: 10 }]);
+    touch(navbar, "touchend", [], [p(200, 10)]);
     vi.advanceTimersByTime(50);
     expect(panStopSpy).not.toHaveBeenCalled();
     expect(dblclickSpy).not.toHaveBeenCalled();
 
-    // Subsequent single tap within 500ms must not double-tap (lastTap was reset)
-    touch(canvas, "touchstart", [{ clientX: 100, clientY: 100 }]);
     simulationArea.lastSelected = { dblclick: dblclickSpy } as any;
-    touch(canvas, "touchend", [], [{ clientX: 100, clientY: 100 }]);
+    tap();
     expect(dblclickSpy).not.toHaveBeenCalled();
-  });
 
-  // Behaviour 6: touchcancel on unrelated finger B does not end A
-  it("keeps finger A canvas gesture active when unrelated finger B receives touchcancel on .navbar", () => {
-    startPan("touch", 100, 100, 140, 130);
-    touch(
-      navbar,
-      "touchstart",
-      [
-        { clientX: 140, clientY: 130 },
-        { clientX: 200, clientY: 10 },
-      ],
-      [{ clientX: 200, clientY: 10 }],
-    );
-    touch(navbar, "touchcancel", [], [{ clientX: 200, clientY: 10 }]);
-    vi.advanceTimersByTime(50);
-
-    expect(simulationArea.mouseDown).toBe(true);
-    touch(canvas, "touchmove", [{ clientX: 190, clientY: 170 }]);
-    vi.advanceTimersByTime(50);
-    expect(globalScope.ox).toBe(90);
-    expect(globalScope.oy).toBe(70);
-
-    touch(canvas, "touchend", [], [{ clientX: 190, clientY: 170 }]);
+    startPan("touch", 160, 140);
+    touch(canvas, "touchcancel", [], [p(160, 140)]);
     vi.advanceTimersByTime(50);
     expect(simulationArea.mouseDown).toBe(false);
+    expect(simulationArea.multipleObjectSelections).toHaveLength(1);
   });
 
-  // Behaviour 7: double-tap control & touchcancel in copy mode resets lastTap
+  // Behaviour 5 (copy mode) & 7 (double-tap control)
   it.each([
     ["skips double-tap after touchcancel during copy mode", "touchcancel", true, 0],
     ["still triggers double-tap on two normal touchend taps within 500ms", "touchend", false, 1],
@@ -286,22 +335,19 @@ describe("Canvas pointer release outside #simulationArea (v1)", () => {
     mobileStore.isCopy = false;
     vi.advanceTimersByTime(600);
 
-    // First tap arms lastTap
-    touch(canvas, "touchstart", [{ clientX: 100, clientY: 100 }]);
-    touch(canvas, "touchend", [], [{ clientX: 100, clientY: 100 }]);
+    tap();
     vi.advanceTimersByTime(150);
 
     if (useCopyMode) mobileStore.isCopy = true;
-    touch(canvas, "touchstart", [{ clientX: 100, clientY: 100 }]);
+    touch(canvas, "touchstart", [p(100, 100)]);
     simulationArea.lastSelected = { dblclick: dblclickSpy } as any;
-    touch(canvas, secondEvent, [], [{ clientX: 100, clientY: 100 }]);
+    touch(canvas, secondEvent, [], [p(100, 100)]);
 
     if (useCopyMode) {
       mobileStore.isCopy = false;
       vi.advanceTimersByTime(100);
-      touch(canvas, "touchstart", [{ clientX: 100, clientY: 100 }]);
       simulationArea.lastSelected = { dblclick: dblclickSpy } as any;
-      touch(canvas, "touchend", [], [{ clientX: 100, clientY: 100 }]);
+      tap();
     }
 
     expect(dblclickSpy).toHaveBeenCalledTimes(expectedDblclicks);
@@ -310,12 +356,29 @@ describe("Canvas pointer release outside #simulationArea (v1)", () => {
   // Behaviour 8: listener cleanup on unmount
   it("removes window listeners on unmount without leaving a leak", () => {
     const panStopSpy = vi.spyOn(pointerCommands, "panStop");
+    const trigger = (isTouch: boolean) => {
+      simulationArea.mouseDown = true;
+      simulationArea.touch = isTouch;
+      if (isTouch) touch(window, "touchend", []);
+      else mouse(window, "mouseup", 10, 10, 0);
+    };
+
+    // Positive control: both window listeners call panStop while mounted
+    trigger(false);
+    expect(panStopSpy).toHaveBeenCalledTimes(1);
+    panStopSpy.mockClear();
+    trigger(true);
+    expect(panStopSpy).toHaveBeenCalledTimes(1);
+
     wrapper.unmount();
-    simulationArea.mouseDown = true;
 
-    mouse(window, "mouseup", 10, 10, 0);
-    touch(window, "touchend", []);
+    panStopSpy.mockClear();
+    trigger(false);
+    expect(panStopSpy).not.toHaveBeenCalled();
+    expect(simulationArea.mouseDown).toBe(true);
 
+    panStopSpy.mockClear();
+    trigger(true);
     expect(panStopSpy).not.toHaveBeenCalled();
     expect(simulationArea.mouseDown).toBe(true);
   });

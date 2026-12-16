@@ -225,6 +225,15 @@ export function panStart(e: PointerLikeEvent): void {
  * @param e - mouse or touch event
  */
 export function panMove(e: PointerLikeEvent): void {
+  if (
+    simulationArea.mouseDown &&
+    !simulationArea.touch &&
+    e instanceof MouseEvent &&
+    e.buttons === 0
+  ) {
+    panStop(e);
+    onCanvasMouseUp();
+  }
   // If only one it touched
   // pan left or right
   if (!simulationArea.touch || (e as TouchEvent).touches.length === 1) {
