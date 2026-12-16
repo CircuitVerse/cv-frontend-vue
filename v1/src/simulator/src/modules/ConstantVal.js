@@ -43,12 +43,6 @@ export default class ConstantVal extends CircuitElement {
         this.label = ''
     }
 
-    generateVerilog() {
-        return `localparam [${this.bitWidth - 1}:0] ${this.verilogLabel}=${
-            this.bitWidth
-        }b'${this.state};`
-    }
-
     /**
      * @memberof ConstantVal
      * fn to create save Json Data of object
