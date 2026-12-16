@@ -3,7 +3,7 @@ import Node, { findNode } from '../node'
 import { simulationArea } from '../simulationArea'
 import { correctWidth, rect2, fillText, oppositeDirection } from '../canvasApi'
 import { colors } from '../themer/themer'
-import { dec2bin, bin2dec } from '../node'
+import { bin2dec } from '../node'
 
 /**
  * @class
