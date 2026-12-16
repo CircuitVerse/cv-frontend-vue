@@ -15,12 +15,14 @@
         @touchstart="onTouchStart"
         @touchmove="onTouchMove"
         @touchend="onTouchEnd"
+        @touchcancel="onTouchEnd"
         @dblclick="onDoubleClickorTap"
         @wheel="onCanvasWheel"
     ></canvas>
 </template>
 
 <script lang="ts" setup>
+import { onMounted, onUnmounted } from 'vue'
 import { simulationArea } from '#/simulator/src/simulationArea'
 import {
     panStart,
@@ -64,4 +66,27 @@ function onTouchEnd(e: TouchEvent) {
     simulationArea.touch = true
     panStop(e)
 }
+
+function onWindowMouseUp(e: MouseEvent) {
+    if (!simulationArea.mouseDown || simulationArea.touch) return
+    simulationArea.touch = false
+    panStop(e)
+    onCanvasMouseUp()
+}
+
+function onWindowTouchEnd(e: TouchEvent) {
+    if (!simulationArea.mouseDown || !simulationArea.touch || e.touches.length > 0) return
+    simulationArea.touch = true
+    panStop(e)
+}
+
+onMounted(() => {
+    window.addEventListener('mouseup', onWindowMouseUp)
+    window.addEventListener('touchend', onWindowTouchEnd)
+})
+
+onUnmounted(() => {
+    window.removeEventListener('mouseup', onWindowMouseUp)
+    window.removeEventListener('touchend', onWindowTouchEnd)
+})
 </script>
