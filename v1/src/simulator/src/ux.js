@@ -184,7 +184,8 @@ function checkValidBitWidth() {
     }
 }
 
-export function objectPropertyAttributeUpdate() {
+export function objectPropertyAttributeUpdate(e) {
+    if (this.type === 'number' && e?.type !== 'change') return
     checkValidBitWidth()
     scheduleUpdate()
     updateCanvasSet(true)
@@ -193,6 +194,7 @@ export function objectPropertyAttributeUpdate() {
     let { value } = this
     if (this.type === 'number') {
         value = parseFloat(value)
+        if (Number.isNaN(value)) return
     }
     if (simulationArea.lastSelected && simulationArea.lastSelected[this.name]) {
         simulationArea.lastSelected[this.name](value)
