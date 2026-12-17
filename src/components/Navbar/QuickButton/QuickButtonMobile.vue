@@ -100,10 +100,12 @@
 </template>
 
 <script lang="ts" setup>
+import { onMounted } from 'vue'
 import Hamburger2 from '../Hamburger/Hamburger2.vue'
 import navbarData from '#/assets/constants/Navbar/NAVBAR_DATA.json'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
-import { saveOnline, saveOffline, deleteSelectedItem, createSaveAsImgPrompt, zoomToFit, undoit, redoit, view, decrement, increment } from './QuickButton';
+import { saveOnline, saveOffline, deleteSelectedItem, createSaveAsImgPrompt, zoomToFit, undoit, redoit, view, decrement, increment, syncSliderFromScale } from './QuickButton';
+onMounted(syncSliderFromScale)
 
 const simulatorMobileStore = useSimulatorMobileStore()
 </script>

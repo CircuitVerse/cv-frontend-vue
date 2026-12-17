@@ -429,6 +429,7 @@ export function toggleLayoutMode() {
     tempBuffer = new LayoutBuffer();
     propertiesPanelStore.titleEnable.value = tempBuffer.layout.titleEnabled;
   }
+  (window as Window & { syncLevelFromScale?: () => void }).syncLevelFromScale?.();
   update(globalScope, true);
   scheduleUpdate();
 }
