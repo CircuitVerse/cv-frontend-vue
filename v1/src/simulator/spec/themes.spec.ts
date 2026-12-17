@@ -340,7 +340,7 @@ describe("Theme subsystem and dialog", () => {
   });
 });
 
-describe("themes", () => {
+describe("Custom Theme storage fallback", () => {
   beforeEach(() => {
     localStorage.clear();
     vi.resetModules();
@@ -350,13 +350,15 @@ describe("themes", () => {
     localStorage.setItem("Custom Theme", "{invalid json");
     const warning = vi.spyOn(console, "warn").mockImplementation(() => {});
 
-    const { default: themes } = await import("../src/themer/themes");
+    try {
+      const { default: themes } = await import("../src/themer/themes");
 
-    expect(themes["Custom Theme"]["--primary"]).toBe("#454545");
-    expect(localStorage.getItem("Custom Theme")).toBeNull();
-    expect(warning).toHaveBeenCalled();
-
-    warning.mockRestore();
+      expect(themes["Custom Theme"]["--primary"]).toBe("#454545");
+      expect(localStorage.getItem("Custom Theme")).toBeNull();
+      expect(warning).toHaveBeenCalled();
+    } finally {
+      warning.mockRestore();
+    }
   });
 
   it("falls back to the default custom theme when stored data is empty", async () => {
