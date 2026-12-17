@@ -161,6 +161,7 @@
 import { computed, ref, reactive, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useTestBenchStore } from '#/store/testBenchStore';
+import { showMessage } from '#/simulator/src/utils';
 
 const testBenchStore = useTestBenchStore();
 const { t } = useI18n();
@@ -328,7 +329,10 @@ const sendData = () => {
 }
 
 const addTestToGroup = (index: number) => {
-    if (inputsName.value.length === 0 || outputsName.value.length === 0) return;
+    if (inputsName.value.length === 0 || outputsName.value.length === 0) {
+      showMessage(t('Add at least one input and one output before adding a test'));
+      return;
+    }
     const group = groups[index];
     for (let i = 0; i < inputsBandWidth.value.length; i++) {
         if (group.inputs.length === i)

@@ -207,7 +207,8 @@
                 "tests_passed": "Tests Passed",
                 "view_detailed": "View Detailed",
                 "no_test_attached": "No Test is attached to the current circuit",
-                "attach_test": "Attach Test"
+                "attach_test": "Attach Test",
+                "add_io_before_test": "Add at least one input and one output before adding a test"
             },
             "testbench_validator": {
                 "title": "Testbench Validator",
