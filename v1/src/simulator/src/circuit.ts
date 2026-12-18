@@ -238,6 +238,7 @@ export function newCircuit(
     scope.verilogMetadata.isMainCircuit = isVerilogMain;
   }
   globalScope = scope;
+  simulationArea.multipleObjectSelections = [];
   // $('.circuits').removeClass('current')
   circuit_list.value.forEach((circuit) => (circuit.focussed = false));
   circuit_list.value[circuit_list.value.length - 1].focussed = true;

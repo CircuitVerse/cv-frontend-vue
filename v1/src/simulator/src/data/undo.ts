@@ -3,7 +3,12 @@ import { layoutModeGet } from "../layoutMode";
 import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
-import { errorDetectedGet, errorDetectedSet, forceResetNodesSet } from "../engine";
+import {
+  errorDetectedGet,
+  errorDetectedSet,
+  forceResetNodesSet,
+  resetSelectionBoxDrag,
+} from "../engine";
 import { simulationArea } from "../simulationArea";
 
 // Declare global variables
@@ -84,6 +89,7 @@ function updateGlobalScope(tempScope: Scope, ox: number, oy: number, scale: numb
   globalScope = tempScope;
   simulationArea.multipleObjectSelections = [];
   simulationArea.lastSelected = undefined;
+  resetSelectionBoxDrag();
   globalScope.ox = ox;
   globalScope.oy = oy;
   globalScope.scale = scale;

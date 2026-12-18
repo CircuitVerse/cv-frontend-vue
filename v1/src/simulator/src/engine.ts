@@ -87,6 +87,11 @@ var selectionBoxInteracted = false;
  * Consumes and resets the flag indicating the last pointer interaction
  * pressed inside an active selection bounding box.
  */
+export function resetSelectionBoxDrag(): void {
+  draggingSelectionBox = false;
+  selectionBoxInteracted = false;
+}
+
 export function consumeSelectionBoxDrag(): boolean {
   const interacted = selectionBoxInteracted;
   selectionBoxInteracted = false;
@@ -618,11 +623,20 @@ export function update(scope: Scope | any = globalScope, updateEverything: boole
   }
   // Update UI position
   if (updatePosition || updateEverything) {
-    // Claim presses inside an active selection box before elements/wires handle them
+    // Defer claiming group drag until pointer moves so clicks on elements inside the box still work
+    const moved =
+      Math.hypot(
+        simulationArea.mouseRawX - simulationArea.mouseDownRawX,
+        simulationArea.mouseRawY - simulationArea.mouseDownRawY,
+      ) > 4;
     if (
-      !simulationArea.selected &&
+      moved &&
+      !draggingSelectionBox &&
       simulationArea.mouseDown &&
-      simulationArea.multipleObjectSelections.length > 0
+      simulationArea.multipleObjectSelections.length > 0 &&
+      (!simulationArea.selected ||
+        simulationArea.lastSelected?.objectType === "Wire" ||
+        simulationArea.shiftDown)
     ) {
       const downX = (simulationArea.mouseDownRawX - globalScope.ox) / globalScope.scale;
       const downY = (simulationArea.mouseDownRawY - globalScope.oy) / globalScope.scale;

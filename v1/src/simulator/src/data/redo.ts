@@ -3,7 +3,12 @@ import { layoutModeGet } from "../layoutMode";
 import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
-import { errorDetectedGet, errorDetectedSet, forceResetNodesSet } from "../engine";
+import {
+  errorDetectedGet,
+  errorDetectedSet,
+  forceResetNodesSet,
+  resetSelectionBoxDrag,
+} from "../engine";
 import { simulationArea } from "../simulationArea";
 
 // Extend the Scope type to include missing properties
@@ -80,6 +85,7 @@ export default function redo(scope: ExtendedScope = globalScope): void {
   globalScope = tempScope;
   simulationArea.multipleObjectSelections = [];
   simulationArea.lastSelected = undefined;
+  resetSelectionBoxDrag();
 
   // Restore view state
   globalScope.ox = backupOx;

@@ -442,6 +442,8 @@ describe('data dir working', () => {
         simulationArea.mouseDownRawY = pastedInput.y * globalScope.scale + globalScope.oy;
         simulationArea.mouseX = pastedInput.x + 20;
         simulationArea.mouseY = pastedInput.y;
+        simulationArea.mouseRawX = simulationArea.mouseX * globalScope.scale + globalScope.ox;
+        simulationArea.mouseRawY = simulationArea.mouseDownRawY;
         updatePositionSet(true);
         update(globalScope);
         expect(simulationArea.lastSelected).toBe(globalScope.root);
