@@ -67,7 +67,7 @@ function downloadAsImg(name, imgType) {
  * Returns the order of tabs in the project
  */
 export function getTabsOrder() {
-    var tabs = document.getElementById('tabsBar').firstChild.children
+    var tabs = document.getElementById('tabsBar')?.firstChild?.children
     var order = []
     for (let i = 0; i < tabs?.length; i++) {
         order.push(tabs[i].id)
@@ -76,30 +76,24 @@ export function getTabsOrder() {
 }
 
 /**
- * Generates JSON of the entire project
- * @param {string} name - the name of project
- * @return {JSON}
+ * Generates JSON string of the entire project synchronously using a provided name.
+ * @param {string} name - project name fallback if none is currently set
+ * @param {boolean=} setName - whether to persist the resolved project name
+ * @return {string}
  * @category data
  */
-export async function generateSaveData(name, setName = true) {
+export function generateSaveDataSync(name = 'Untitled', setName = true) {
     let data = {}
+    const resolvedName = getProjectName() || name || 'Untitled'
 
-    // Prompts for name, defaults to Untitled
-    name = getProjectName() || name || (await provideProjectName())
-    if (name instanceof Error) {
-        return new Error('cancel')
-        // throw 'save has been canceled'
-    } else if (name == '') {
-        name = 'Untitled'
-    }
-    data.name = stripTags(name)
+    data.name = stripTags(resolvedName)
     if (setName) setProjectName(data.name)
 
     // Save project details
     data.timePeriod = simulationArea.timePeriod
     data.clockEnabled = simulationArea.clockEnabled
     data.projectId = projectId
-    data.focussedCircuit = globalScope.id
+    data.focussedCircuit = globalScope?.id
     data.orderedTabs = getTabsOrder()
 
     // Project Circuits, each scope is one circuit
@@ -140,6 +134,25 @@ export async function generateSaveData(name, setName = true) {
 
     data = JSON.stringify(data);
     return data
+}
+
+/**
+ * Generates JSON of the entire project
+ * @param {string} name - the name of project
+ * @return {JSON}
+ * @category data
+ */
+export async function generateSaveData(name, setName = true) {
+    // Prompts for name, defaults to Untitled
+    name = getProjectName() || name || (await provideProjectName())
+    if (name instanceof Error) {
+        return new Error('cancel')
+        // throw 'save has been canceled'
+    } else if (name == '') {
+        name = 'Untitled'
+    }
+
+    return generateSaveDataSync(name, setName)
 }
 
 // Helper function to download text

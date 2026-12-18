@@ -8,10 +8,11 @@ import undo from '../src/data/undo';
 import redo from '../src/data/redo';
 import { scopeList } from '../src/circuit';
 import { errorDetectedGet, errorDetectedSet, play } from '../src/engine';
-import save from '../src/data/save';
+import save, { generateSaveData, generateSaveDataSync } from '../src/data/save';
 import {
     clearProject,
     newProject,
+    projectSavedSet,
     recoverProject,
     saveOffline,
     openOffline,
@@ -25,6 +26,15 @@ import { createRouter, createWebHistory } from 'vue-router';
 import i18n from '#/locales/i18n';
 import vuetify from '#/plugins/vuetify';
 import { routes } from '#/router';
+
+const confirmOptionMock = vi.fn().mockResolvedValue(false);
+vi.mock('#/components/helpers/confirmComponent/ConfirmComponent.vue', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        confirmOption: (...args) => confirmOptionMock(...args),
+    };
+});
 
 vi.mock('codemirror', async (importOriginal) => {
     const actual = await importOriginal();
@@ -291,5 +301,88 @@ describe('data dir working', () => {
             document.querySelectorAll('input[name="imgType"]')
         ).map((input) => input.value);
         expect(formats).toEqual(['png', 'jpeg', 'svg']);
+    });
+
+    test('onbeforeunload writes single-encoded recovery snapshot synchronously and recoverProject restores it', async () => {
+        load(gatesCircuitData);
+        const recoveredInputState = globalScope.Input[0].state === 1 ? 0 : 1;
+        globalScope.Input[0].state = recoveredInputState;
+        const expectedScopeCount = Object.keys(scopeList).length;
+        localStorage.removeItem('recover');
+        projectSavedSet(false);
+        window.embed = false;
+
+        const returnValue = window.onbeforeunload();
+        expect(returnValue).not.toBeInstanceOf(Promise);
+        expect(typeof returnValue).toBe('string');
+
+        const raw = localStorage.getItem('recover');
+        expect(typeof raw).toBe('string');
+        const parsed = JSON.parse(raw);
+        expect(parsed).toBeTypeOf('object');
+        expect(Array.isArray(parsed.scopes)).toBe(true);
+        expect(parsed.scopes).toHaveLength(expectedScopeCount);
+
+        const asyncSerialized = await generateSaveData('Gates');
+        expect(typeof JSON.parse(asyncSerialized)).toBe('object');
+        expect(typeof generateSaveDataSync('Gates', false)).toBe('string');
+
+        load(decoderCircuitData);
+        expect(globalScope.Input[0].state).not.toBe(recoveredInputState);
+
+        confirmOptionMock.mockClear();
+        confirmOptionMock.mockResolvedValueOnce(true);
+        await recoverProject();
+
+        expect(confirmOptionMock).toHaveBeenCalledOnce();
+        expect(globalScope.Input[0].state).toBe(recoveredInputState);
+        expect(localStorage.getItem('recover')).toBeNull();
+    });
+
+    test('onbeforeunload preserves pre-existing valid recovery data when snapshot generation fails or is incomplete', () => {
+        load(gatesCircuitData);
+        const validSnapshot = JSON.stringify(gatesCircuitData);
+        localStorage.setItem('recover', validSnapshot);
+        projectSavedSet(false);
+        window.embed = false;
+
+        const origGetDeps = globalScope.getDependencies;
+        const origId = globalScope.id;
+        const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        try {
+            globalScope.getDependencies = () => {
+                throw new Error('Serialization failure');
+            };
+            window.onbeforeunload();
+            expect(localStorage.getItem('recover')).toBe(validSnapshot);
+
+            globalScope.getDependencies = origGetDeps;
+            globalScope.id = null;
+            window.onbeforeunload();
+            expect(localStorage.getItem('recover')).toBe(validSnapshot);
+        } finally {
+            globalScope.getDependencies = origGetDeps;
+            globalScope.id = origId;
+            errorLog.mockRestore();
+        }
+    });
+
+    test('recoverProject handles missing, corrupted, or non-object recovery entries safely', async () => {
+        localStorage.removeItem('recover');
+        await expect(recoverProject()).resolves.toBeUndefined();
+
+        localStorage.setItem('recover', '{invalid-json');
+        const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+        try {
+            await expect(recoverProject()).resolves.toBeUndefined();
+            expect(localStorage.getItem('recover')).toBeNull();
+        } finally {
+            errorLog.mockRestore();
+        }
+
+        localStorage.setItem('recover', JSON.stringify(JSON.stringify(gatesCircuitData)));
+        await expect(recoverProject()).resolves.toBeUndefined();
+        expect(localStorage.getItem('recover')).toBeNull();
     });
 });
