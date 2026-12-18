@@ -8,6 +8,8 @@ import undo from '../src/data/undo';
 import redo from '../src/data/redo';
 import { scopeList } from '../src/circuit';
 import { errorDetectedGet, errorDetectedSet, play } from '../src/engine';
+import { copy, paste } from '../src/events';
+import { simulationArea } from '../src/simulationArea';
 import save from '../src/data/save';
 import {
     clearProject,
@@ -291,5 +293,31 @@ describe('data dir working', () => {
             document.querySelectorAll('input[name="imgType"]')
         ).map((input) => input.value);
         expect(formats).toEqual(['png', 'jpeg', 'webp', 'svg']);
+    });
+
+    test('paste selects pasted elements in multipleObjectSelections', () => {
+        load(gatesCircuitData);
+        const originalInputs = [...globalScope.Input];
+        const originalAndGates = [...globalScope.AndGate];
+        const copied = copy([originalInputs[0], originalAndGates[0]]);
+        expect(copied).toBeDefined();
+
+        simulationArea.multipleObjectSelections = [originalInputs[0]];
+        simulationArea.lastSelected = originalInputs[0];
+
+        paste(copied);
+
+        const pastedInput = globalScope.Input[globalScope.Input.length - 1];
+        const pastedAndGate = globalScope.AndGate[globalScope.AndGate.length - 1];
+
+        expect(pastedInput).not.toBe(originalInputs[0]);
+        expect(pastedAndGate).not.toBe(originalAndGates[0]);
+        expect(simulationArea.lastSelected).toBeUndefined();
+        expect(simulationArea.multipleObjectSelections).not.toContain(originalInputs[0]);
+        expect(simulationArea.multipleObjectSelections).toContain(pastedInput);
+        expect(simulationArea.multipleObjectSelections).toContain(pastedAndGate);
+        expect(
+            simulationArea.multipleObjectSelections.every((obj) => obj.objectType !== 'Wire')
+        ).toBe(true);
     });
 });
