@@ -24,6 +24,7 @@ import {
   updateSubcircuitSet,
   forceResetNodesSet,
   changeLightMode,
+  resetSelectionBoxDrag,
 } from "./engine";
 import { toggleLayoutMode, layoutModeGet } from "./layoutMode";
 import { setProjectName } from "./data/save";
@@ -89,6 +90,7 @@ export function switchCircuit(id: string | number) {
   simulationArea.lastSelected = undefined;
   simulationArea.multipleObjectSelections = [];
   simulationArea.copyList = [];
+  resetSelectionBoxDrag();
   globalScope = scopeList[id];
   if (globalScope.verilogMetadata.isVerilogCircuit) {
     verilogModeSet(true);
@@ -239,6 +241,7 @@ export function newCircuit(
   }
   globalScope = scope;
   simulationArea.multipleObjectSelections = [];
+  resetSelectionBoxDrag();
   // $('.circuits').removeClass('current')
   circuit_list.value.forEach((circuit) => (circuit.focussed = false));
   circuit_list.value[circuit_list.value.length - 1].focussed = true;

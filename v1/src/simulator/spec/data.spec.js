@@ -6,18 +6,19 @@ import decoderCircuitData from './circuits/Decoders-plexers-circuitdata.json';
 import { checkIfBackup, scheduleBackup } from '../src/data/backupCircuit';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
-import { scopeList } from '../src/circuit';
+import { newCircuit, scopeList } from '../src/circuit';
 import {
     errorDetectedGet,
     errorDetectedSet,
     objectSelectionSet,
     play,
     renderCanvas,
+    tryStartSelectionBoxDrag,
     update,
     updatePositionSet,
     updateSelectionsAndPane,
 } from '../src/engine';
-import { onCanvasMouseUp } from '../src/commands/pointer';
+import { onCanvasMouseUp, panMove, panStart } from '../src/commands/pointer';
 import { getSelectionBounds } from '../src/canvasApi';
 import { copy, paste } from '../src/events';
 import { simulationArea } from '../src/simulationArea';
@@ -462,5 +463,110 @@ describe('data dir working', () => {
         simulationArea.multipleObjectSelections = [globalScope.Input[0]];
         redo();
         expect(simulationArea.multipleObjectSelections).toEqual([]);
+    });
+
+    test('selection box defers shift deselection, resolves before wire movement, resets touch raw coords, and clears on newCircuit', () => {
+        load(gatesCircuitData);
+        const inp = globalScope.Input[0];
+        const gate = globalScope.AndGate[0];
+        const wire = globalScope.wires[0];
+        expect(wire).toBeDefined();
+
+        // 1. Wire press inside selection box resolves box drag before wire movement
+        simulationArea.multipleObjectSelections = [inp, gate];
+        const wireMidX = Math.round((wire.node1.absX() + wire.node2.absX()) / 2 / 10) * 10;
+        const wireMidY = Math.round((wire.node1.absY() + wire.node2.absY()) / 2 / 10) * 10;
+        const initialWireCount = globalScope.wires.length;
+        const initialNodeCount = globalScope.nodes.length;
+
+        simulationArea.touch = false;
+        simulationArea.selected = false;
+        simulationArea.lastSelected = undefined;
+        simulationArea.mouseDown = true;
+        simulationArea.mouseDownX = wireMidX;
+        simulationArea.mouseDownY = wireMidY;
+        simulationArea.mouseDownRawX = wireMidX * globalScope.scale + globalScope.ox;
+        simulationArea.mouseDownRawY = wireMidY * globalScope.scale + globalScope.oy;
+        simulationArea.mouseRawX = simulationArea.mouseDownRawX;
+        simulationArea.mouseRawY = simulationArea.mouseDownRawY;
+        simulationArea.mouseX = wireMidX;
+        simulationArea.mouseY = wireMidY;
+
+        updatePositionSet(true);
+        update(globalScope);
+        expect(simulationArea.lastSelected).toBe(wire);
+
+        const rect = simulationArea.canvas.getBoundingClientRect();
+        const moveClientX = rect.left + (simulationArea.mouseDownRawX + 20) / DPR;
+        const moveClientY = rect.top + (simulationArea.mouseDownRawY + 20) / DPR;
+        panMove({ clientX: moveClientX, clientY: moveClientY });
+        expect(simulationArea.lastSelected).toBe(globalScope.root);
+        expect(globalScope.wires.length).toBe(initialWireCount);
+        expect(globalScope.nodes.length).toBe(initialNodeCount);
+
+        simulationArea.mouseDown = false;
+        updatePositionSet(true);
+        update(globalScope);
+        onCanvasMouseUp();
+
+        // 2. Shift-click deselection is deferred until mouseup when not dragged, and kept when dragged
+        simulationArea.selected = false;
+        simulationArea.lastSelected = undefined;
+        simulationArea.shiftDown = true;
+        simulationArea.mouseDown = true;
+        simulationArea.mouseDownX = inp.x;
+        simulationArea.mouseDownY = inp.y;
+        simulationArea.mouseDownRawX = inp.x * globalScope.scale + globalScope.ox;
+        simulationArea.mouseDownRawY = inp.y * globalScope.scale + globalScope.oy;
+        simulationArea.mouseRawX = simulationArea.mouseDownRawX;
+        simulationArea.mouseRawY = simulationArea.mouseDownRawY;
+        simulationArea.mouseXf = inp.x;
+        simulationArea.mouseYf = inp.y;
+        simulationArea.mouseX = inp.x;
+        simulationArea.mouseY = inp.y;
+
+        updatePositionSet(true);
+        update(globalScope);
+        // Still selected during press before mouseup
+        expect(simulationArea.multipleObjectSelections).toContain(inp);
+
+        // Plain Shift-click release (no drag) removes element
+        simulationArea.mouseDown = false;
+        updatePositionSet(true);
+        update(globalScope);
+        onCanvasMouseUp();
+        expect(simulationArea.multipleObjectSelections).not.toContain(inp);
+
+        // 3. Touch panStart resets mouseRawX/Y to mouseDownRawX/Y so stale raw coords don't trip 4px threshold
+        simulationArea.multipleObjectSelections = [inp, gate];
+        simulationArea.touch = true;
+        simulationArea.mouseRawX = 9999;
+        simulationArea.mouseRawY = 9999;
+        panStart({
+            touches: [{ clientX: rect.left + 10, clientY: rect.top + 10 }],
+            preventDefault: vi.fn(),
+        });
+        expect(simulationArea.mouseRawX).toBe(simulationArea.mouseDownRawX);
+        expect(simulationArea.mouseRawY).toBe(simulationArea.mouseDownRawY);
+        expect(tryStartSelectionBoxDrag(globalScope)).toBe(false);
+        simulationArea.mouseDown = false;
+        simulationArea.touch = false;
+        simulationArea.shiftDown = false;
+
+        // 4. newCircuit clears both multipleObjectSelections and draggingSelectionBox
+        simulationArea.multipleObjectSelections = [inp, gate];
+        simulationArea.selected = false;
+        simulationArea.lastSelected = undefined;
+        simulationArea.mouseDown = true;
+        simulationArea.mouseDownRawX = inp.x * globalScope.scale + globalScope.ox;
+        simulationArea.mouseDownRawY = inp.y * globalScope.scale + globalScope.oy;
+        simulationArea.mouseRawX = simulationArea.mouseDownRawX + 20;
+        simulationArea.mouseRawY = simulationArea.mouseDownRawY;
+        expect(tryStartSelectionBoxDrag(globalScope)).toBe(true);
+
+        newCircuit('FreshCircuit', undefined);
+        expect(simulationArea.multipleObjectSelections).toEqual([]);
+        expect(tryStartSelectionBoxDrag(globalScope)).toBe(false);
+        simulationArea.mouseDown = false;
     });
 });

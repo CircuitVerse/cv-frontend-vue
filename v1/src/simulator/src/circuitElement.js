@@ -1,7 +1,7 @@
 /* eslint-disable no-multi-assign */
 /* eslint-disable no-bitwise */
 /* eslint-disable */
-import { scheduleUpdate } from './engine'
+import { deferShiftToggle, scheduleUpdate } from './engine'
 import { simulationArea } from './simulationArea'
 import {
     fixDirection,
@@ -379,7 +379,7 @@ export default class CircuitElement {
                     if (
                         simulationArea.multipleObjectSelections.includes(this)
                     ) {
-                        simulationArea.multipleObjectSelections = simulationArea.multipleObjectSelections.filter(x => x !== this);
+                        deferShiftToggle(this)
                     } else {
                         simulationArea.multipleObjectSelections.push(this)
                     }

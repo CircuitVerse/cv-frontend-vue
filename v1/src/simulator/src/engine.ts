@@ -82,20 +82,81 @@ export function objectSelectionSet(param: boolean) {
 
 var draggingSelectionBox = false;
 var selectionBoxInteracted = false;
+var pendingShiftToggle: unknown = undefined;
+
+/**
+ * Clears any active or pending selection-box drag state.
+ */
+export function resetSelectionBoxDrag(): void {
+  draggingSelectionBox = false;
+  selectionBoxInteracted = false;
+  pendingShiftToggle = undefined;
+}
+
+/**
+ * Records an element for deferred Shift-click deselection on mouseup
+ * unless the gesture turns into a selection-box drag.
+ */
+export function deferShiftToggle(element: unknown): void {
+  pendingShiftToggle = element;
+}
+
+/**
+ * Consumes and returns any pending Shift-click deselection target.
+ */
+export function consumePendingShiftToggle(): unknown {
+  const target = pendingShiftToggle;
+  pendingShiftToggle = undefined;
+  return target;
+}
 
 /**
  * Consumes and resets the flag indicating the last pointer interaction
  * pressed inside an active selection bounding box.
  */
-export function resetSelectionBoxDrag(): void {
-  draggingSelectionBox = false;
-  selectionBoxInteracted = false;
-}
-
 export function consumeSelectionBoxDrag(): boolean {
   const interacted = selectionBoxInteracted;
   selectionBoxInteracted = false;
   return interacted;
+}
+
+/**
+ * Captures a drag gesture inside an active selection bounding box once the
+ * pointer has moved past the click threshold.
+ */
+export function tryStartSelectionBoxDrag(scope: Scope | any = globalScope): boolean {
+  if (draggingSelectionBox) return true;
+  const moved =
+    Math.hypot(
+      simulationArea.mouseRawX - simulationArea.mouseDownRawX,
+      simulationArea.mouseRawY - simulationArea.mouseDownRawY,
+    ) > 4;
+  if (
+    moved &&
+    simulationArea.mouseDown &&
+    simulationArea.multipleObjectSelections.length > 0 &&
+    (!simulationArea.selected ||
+      simulationArea.lastSelected?.objectType === "Wire" ||
+      simulationArea.shiftDown)
+  ) {
+    const downX = (simulationArea.mouseDownRawX - globalScope.ox) / globalScope.scale;
+    const downY = (simulationArea.mouseDownRawY - globalScope.oy) / globalScope.scale;
+    if (isPointInSelectionBounds(downX, downY, simulationArea.multipleObjectSelections)) {
+      simulationArea.selected = true;
+      simulationArea.lastSelected = scope.root;
+      simulationArea.hover = scope.root;
+      draggingSelectionBox = true;
+      selectionBoxInteracted = true;
+      pendingShiftToggle = undefined;
+      for (const obj of simulationArea.multipleObjectSelections) {
+        if ("startDragging" in obj && typeof obj.startDragging === "function") {
+          obj.startDragging();
+        }
+      }
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -624,35 +685,7 @@ export function update(scope: Scope | any = globalScope, updateEverything: boole
   // Update UI position
   if (updatePosition || updateEverything) {
     // Defer claiming group drag until pointer moves so clicks on elements inside the box still work
-    const moved =
-      Math.hypot(
-        simulationArea.mouseRawX - simulationArea.mouseDownRawX,
-        simulationArea.mouseRawY - simulationArea.mouseDownRawY,
-      ) > 4;
-    if (
-      moved &&
-      !draggingSelectionBox &&
-      simulationArea.mouseDown &&
-      simulationArea.multipleObjectSelections.length > 0 &&
-      (!simulationArea.selected ||
-        simulationArea.lastSelected?.objectType === "Wire" ||
-        simulationArea.shiftDown)
-    ) {
-      const downX = (simulationArea.mouseDownRawX - globalScope.ox) / globalScope.scale;
-      const downY = (simulationArea.mouseDownRawY - globalScope.oy) / globalScope.scale;
-      if (isPointInSelectionBounds(downX, downY, simulationArea.multipleObjectSelections)) {
-        simulationArea.selected = true;
-        simulationArea.lastSelected = scope.root;
-        simulationArea.hover = scope.root;
-        draggingSelectionBox = true;
-        selectionBoxInteracted = true;
-        for (const obj of simulationArea.multipleObjectSelections) {
-          if ("startDragging" in obj && typeof obj.startDragging === "function") {
-            obj.startDragging();
-          }
-        }
-      }
-    }
+    tryStartSelectionBoxDrag(scope);
     for (let i = 0; i < updateOrder.length; i++) {
       for (let j = 0; j < (scope as any)[updateOrder[i]].length; j++) {
         const elementUpdated = Boolean((scope as any)[updateOrder[i]][j].update());

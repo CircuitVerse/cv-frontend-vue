@@ -11,8 +11,11 @@
 import { toRefs } from "vue";
 import { simulationArea } from "../simulationArea";
 import {
+  consumePendingShiftToggle,
   consumeSelectionBoxDrag,
+  resetSelectionBoxDrag,
   scheduleUpdate,
+  tryStartSelectionBoxDrag,
   update,
   updateSelectionsAndPane,
   wireToBeCheckedSet,
@@ -188,7 +191,7 @@ export function resetPinch(): void {
 export function panStart(e: PointerLikeEvent): void {
   coordinate = getCoordinate(e);
   simulationArea.mouseDown = true;
-  consumeSelectionBoxDrag();
+  resetSelectionBoxDrag();
   // Deselect Input
   if (document.activeElement instanceof HTMLElement) {
     document.activeElement.blur();
@@ -209,6 +212,8 @@ export function panStart(e: PointerLikeEvent): void {
   simulationArea.mouseDownY =
     Math.round((simulationArea.mouseDownRawY - globalScope.oy) / globalScope.scale / unit) * unit;
   if (simulationArea.touch) {
+    simulationArea.mouseRawX = simulationArea.mouseDownRawX;
+    simulationArea.mouseRawY = simulationArea.mouseDownRawY;
     simulationArea.mouseX = simulationArea.mouseDownX;
     simulationArea.mouseY = simulationArea.mouseDownY;
   }
@@ -247,12 +252,20 @@ export function panMove(e: PointerLikeEvent): void {
       updateCanvasSet(true);
       let fn;
 
-      if (simulationArea.lastSelected == globalScope.root) {
+      if (simulationArea.mouseDown && tryStartSelectionBoxDrag()) {
+        fn = function () {
+          updateSelectionsAndPane();
+        };
+      } else if (simulationArea.lastSelected == globalScope.root) {
         fn = function () {
           updateSelectionsAndPane();
         };
       } else {
         fn = function () {
+          if (simulationArea.mouseDown && tryStartSelectionBoxDrag()) {
+            updateSelectionsAndPane();
+            return;
+          }
           const selected = simulationArea.lastSelected as
             | { update?: () => unknown }
             | null
@@ -363,8 +376,15 @@ export function onCanvasMouseUp(): void {
 
   // deselect multiple elements with click on empty space outside the selection box
   const clickedInsideSelectionBox = consumeSelectionBoxDrag();
+  const pendingShiftToggle = consumePendingShiftToggle();
   if (simulationArea.multipleObjectSelections.length > 0) {
-    if (
+    if (pendingShiftToggle && !clickedInsideSelectionBox) {
+      simulationArea.multipleObjectSelections = simulationArea.multipleObjectSelections.filter(
+        (x) => x !== pendingShiftToggle,
+      );
+      updateCanvasSet(true);
+      scheduleUpdate();
+    } else if (
       !simulationArea.shiftDown &&
       !clickedInsideSelectionBox &&
       !simulationArea.multipleObjectSelections.includes(lastSelected)
