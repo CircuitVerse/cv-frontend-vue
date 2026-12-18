@@ -347,10 +347,7 @@ export default class CircuitElement {
             update |= true
         } else if (simulationArea.mouseDown && !simulationArea.selected) {
             this.startDragging()
-            if (
-                !simulationArea.shiftDown &&
-                simulationArea.multipleObjectSelections.includes(this)
-            ) {
+            if (simulationArea.multipleObjectSelections.includes(this)) {
                 for (
                     let i = 0;
                     i < simulationArea.multipleObjectSelections.length;

@@ -695,4 +695,165 @@ describe('data dir working', () => {
         expect(inp.x).toBeGreaterThan(startInpX);
         expect(gate.x).toBeGreaterThan(startGateX);
     });
+
+    test('touch panStop clears outside selection, established pan does not hijack group drag, and mid-gesture Shift keeps drag origins', () => {
+        load(gatesCircuitData);
+        const ctx = simulationArea.context;
+        if (!ctx.measureText) ctx.measureText = vi.fn(() => ({ width: 10 }));
+        if (!ctx.save) ctx.save = vi.fn();
+        if (!ctx.restore) ctx.restore = vi.fn();
+
+        const a = new Input(150, 150, globalScope, 'RIGHT', 1);
+        const b = new AndGate(150, 150, globalScope, 'RIGHT', 2, 1);
+
+        // 1. Touch release via panStop() preserves inside-box drag selection and clears outside-box tap selection
+        simulationArea.multipleObjectSelections = [a, b];
+        simulationArea.touch = true;
+        const rect = simulationArea.canvas.getBoundingClientRect();
+        const insideClientX = rect.left + (150 * globalScope.scale + globalScope.ox) / DPR;
+        const insideClientY = rect.top + (150 * globalScope.scale + globalScope.oy) / DPR;
+        panStart({
+            touches: [{ clientX: insideClientX, clientY: insideClientY }],
+            preventDefault: vi.fn(),
+        });
+        panMove({
+            touches: [{ clientX: insideClientX + 20 / DPR, clientY: insideClientY }],
+        });
+        panStop({ touches: [], preventDefault: vi.fn() });
+        expect(simulationArea.multipleObjectSelections).toEqual([a, b]);
+
+        const outsideClientX = rect.left + (1000 * globalScope.scale + globalScope.ox) / DPR;
+        const outsideClientY = rect.top + (1000 * globalScope.scale + globalScope.oy) / DPR;
+        panStart({
+            touches: [{ clientX: outsideClientX, clientY: outsideClientY }],
+            preventDefault: vi.fn(),
+        });
+        panStop({ touches: [], preventDefault: vi.fn() });
+        expect(simulationArea.multipleObjectSelections).toEqual([]);
+        simulationArea.touch = false;
+
+        // 2. Established canvas pan outside bounds does not become group drag when ox shifts
+        globalScope.scale = 1;
+        globalScope.ox = 0;
+        globalScope.oy = 0;
+        simulationArea.oldx = 0;
+        simulationArea.oldy = 0;
+        a.x = 150;
+        a.y = 150;
+        b.x = 150;
+        b.y = 150;
+        simulationArea.multipleObjectSelections = [a, b];
+        simulationArea.selected = false;
+        simulationArea.lastSelected = undefined;
+        simulationArea.mouseDown = true;
+        simulationArea.mouseDownX = 300;
+        simulationArea.mouseDownY = 150;
+        simulationArea.mouseDownRawX = 300;
+        simulationArea.mouseDownRawY = 150;
+        simulationArea.mouseRawX = 300;
+        simulationArea.mouseRawY = 150;
+        simulationArea.mouseXf = 300;
+        simulationArea.mouseYf = 150;
+        simulationArea.mouseX = 300;
+        simulationArea.mouseY = 150;
+        updateSelectionsAndPane(globalScope);
+        expect(simulationArea.lastSelected).toBe(globalScope.root);
+
+        // Pan move shifts ox to 150, making (mouseDownRawX - ox) / scale === 150 (inside [a, b] bounds)
+        simulationArea.mouseRawX = 450;
+        simulationArea.mouseX = 450;
+        simulationArea.mouseXf = 450;
+        updateSelectionsAndPane(globalScope);
+        expect(globalScope.ox).toBe(150);
+        expect(tryStartSelectionBoxDrag(globalScope)).toBe(false);
+        expect(a.x).toBe(150);
+        expect(b.x).toBe(150);
+        simulationArea.mouseDown = false;
+        updateSelectionsAndPane(globalScope);
+        onCanvasMouseUp();
+
+        // 3. Mid-gesture Shift capture does not re-origin an already-dragging group (no 2x jump)
+        globalScope.ox = 0;
+        globalScope.oy = 0;
+        a.x = 1500;
+        a.y = 1500;
+        b.x = 1600;
+        b.y = 1500;
+        simulationArea.multipleObjectSelections = [a, b];
+        simulationArea.selected = false;
+        simulationArea.lastSelected = undefined;
+        simulationArea.shiftDown = false;
+        simulationArea.mouseDown = true;
+        simulationArea.mouseDownX = 1500;
+        simulationArea.mouseDownY = 1500;
+        simulationArea.mouseDownRawX = 1500;
+        simulationArea.mouseDownRawY = 1500;
+        simulationArea.mouseRawX = 1500;
+        simulationArea.mouseRawY = 1500;
+        simulationArea.mouseXf = 1500;
+        simulationArea.mouseYf = 1500;
+        simulationArea.mouseX = 1500;
+        simulationArea.mouseY = 1500;
+        updatePositionSet(true);
+        update(globalScope);
+        expect(simulationArea.lastSelected).toBe(a);
+
+        // Drag by +5 before pressing Shift (still > 4px and mouseDownRawX remains inside bounds)
+        simulationArea.mouseX = 1505;
+        simulationArea.mouseXf = 1505;
+        simulationArea.mouseRawX = 1505;
+        updatePositionSet(true);
+        update(globalScope);
+        expect(a.x).toBe(1505);
+        expect(b.x).toBe(1605);
+
+        // Press Shift mid-gesture and drag +20 more: b must move to 1625, not 1605 + 25 = 1630
+        simulationArea.shiftDown = true;
+        simulationArea.mouseX = 1525;
+        simulationArea.mouseXf = 1525;
+        simulationArea.mouseRawX = 1525;
+        expect(tryStartSelectionBoxDrag(globalScope)).toBe(true);
+        updateSelectionsAndPane(globalScope);
+        expect(a.x).toBe(1525);
+        expect(b.x).toBe(1625);
+
+        simulationArea.mouseDown = false;
+        simulationArea.shiftDown = false;
+        updateSelectionsAndPane(globalScope);
+        onCanvasMouseUp();
+
+        // 4. Shift-press on a followed by Shift-release before 4px refreshes b's drag origin
+        b.oldx = 9999;
+        simulationArea.multipleObjectSelections = [a, b];
+        simulationArea.selected = false;
+        simulationArea.lastSelected = undefined;
+        simulationArea.shiftDown = true;
+        simulationArea.mouseDown = true;
+        simulationArea.mouseDownX = a.x;
+        simulationArea.mouseDownY = a.y;
+        simulationArea.mouseDownRawX = a.x;
+        simulationArea.mouseDownRawY = a.y;
+        simulationArea.mouseRawX = a.x;
+        simulationArea.mouseRawY = a.y;
+        simulationArea.mouseXf = a.x;
+        simulationArea.mouseYf = a.y;
+        simulationArea.mouseX = a.x;
+        simulationArea.mouseY = a.y;
+        updatePositionSet(true);
+        update(globalScope);
+        expect(b.oldx).toBe(1625);
+
+        simulationArea.shiftDown = false;
+        simulationArea.mouseX = a.x + 20;
+        simulationArea.mouseXf = a.x + 20;
+        simulationArea.mouseRawX = a.x + 20;
+        updatePositionSet(true);
+        update(globalScope);
+        expect(b.x).toBe(1645);
+
+        simulationArea.mouseDown = false;
+        updatePositionSet(true);
+        update(globalScope);
+        onCanvasMouseUp();
+    });
 });

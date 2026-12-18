@@ -357,6 +357,7 @@ export function panStop(e: PointerLikeEvent): void {
       simulationArea.mouseY = simulationArea.minHeight ?? 0;
       getTap(e);
     }
+    onCanvasMouseUp();
   }
 }
 

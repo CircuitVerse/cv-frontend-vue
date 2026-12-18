@@ -135,6 +135,7 @@ export function tryStartSelectionBoxDrag(scope: Scope | any = globalScope): bool
     moved &&
     simulationArea.mouseDown &&
     simulationArea.multipleObjectSelections.length > 0 &&
+    simulationArea.lastSelected !== scope.root &&
     (!simulationArea.selected ||
       !simulationArea.lastSelected ||
       !simulationArea.multipleObjectSelections.includes(simulationArea.lastSelected) ||
@@ -156,10 +157,19 @@ export function tryStartSelectionBoxDrag(scope: Scope | any = globalScope): bool
           }
         | null
         | undefined;
+      const groupAlreadyDragging =
+        pendingShiftToggle !== undefined ||
+        (simulationArea.lastSelected != null &&
+          prevSelected?.objectType !== "Node" &&
+          simulationArea.multipleObjectSelections.includes(simulationArea.lastSelected)) ||
+        simulationArea.multipleObjectSelections.some(
+          (obj) => obj.objectType !== "Node" && Boolean((obj as { clicked?: boolean }).clicked),
+        );
       if (prevSelected && "clicked" in prevSelected) {
         prevSelected.clicked = false;
         prevSelected.wasClicked = false;
         if (
+          !groupAlreadyDragging &&
           prevSelected.objectType !== "Node" &&
           typeof prevSelected.oldx === "number" &&
           typeof prevSelected.oldy === "number"
@@ -181,7 +191,7 @@ export function tryStartSelectionBoxDrag(scope: Scope | any = globalScope): bool
           nodeObj.wasClicked = false;
         }
         if (
-          !(obj.objectType !== "Node" && "clicked" in obj && obj.clicked) &&
+          !groupAlreadyDragging &&
           "startDragging" in obj &&
           typeof obj.startDragging === "function"
         ) {

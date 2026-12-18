@@ -63,6 +63,5 @@ function onTouchMove(e: TouchEvent) {
 function onTouchEnd(e: TouchEvent) {
     simulationArea.touch = true
     panStop(e)
-    onCanvasMouseUp()
 }
 </script>
