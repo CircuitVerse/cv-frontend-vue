@@ -330,7 +330,7 @@ const sendData = () => {
 
 const addTestToGroup = (index: number) => {
     if (inputsName.value.length === 0 || outputsName.value.length === 0) {
-      showMessage(t('Add at least one input and one output before adding a test'));
+      showMessage(t('simulator.panel_body.testbench_creator.add_io_before_test'));
       return;
     }
     const group = groups[index];
