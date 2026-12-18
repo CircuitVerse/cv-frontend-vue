@@ -1,3 +1,4 @@
+
 /**
  * Canvas pointer commands: pan, pinch-zoom, tap/double-tap and wheel-zoom.
  *
@@ -11,7 +12,11 @@
 import { toRefs } from "vue";
 import { simulationArea } from "../simulationArea";
 import {
+  consumePendingShiftToggle,
+  consumeSelectionBoxDrag,
+  resetSelectionBoxDrag,
   scheduleUpdate,
+  tryStartSelectionBoxDrag,
   update,
   updateSelectionsAndPane,
   wireToBeCheckedSet,
@@ -187,6 +192,7 @@ export function resetPinch(): void {
 export function panStart(e: PointerLikeEvent): void {
   coordinate = getCoordinate(e);
   simulationArea.mouseDown = true;
+  resetSelectionBoxDrag();
   // Deselect Input
   if (document.activeElement instanceof HTMLElement) {
     document.activeElement.blur();
@@ -207,6 +213,8 @@ export function panStart(e: PointerLikeEvent): void {
   simulationArea.mouseDownY =
     Math.round((simulationArea.mouseDownRawY - globalScope.oy) / globalScope.scale / unit) * unit;
   if (simulationArea.touch) {
+    simulationArea.mouseRawX = simulationArea.mouseDownRawX;
+    simulationArea.mouseRawY = simulationArea.mouseDownRawY;
     simulationArea.mouseX = simulationArea.mouseDownX;
     simulationArea.mouseY = simulationArea.mouseDownY;
   }
@@ -237,11 +245,21 @@ export function panMove(e: PointerLikeEvent): void {
     simulationArea.mouseX = Math.round(simulationArea.mouseXf / unit) * unit;
     simulationArea.mouseY = Math.round(simulationArea.mouseYf / unit) * unit;
     updateCanvasSet(true);
+
     const lastSelected = simulationArea.lastSelected as
       | { newElement?: boolean; update?: () => unknown }
       | null
       | undefined;
-    if (lastSelected && (simulationArea.mouseDown || lastSelected.newElement)) {
+
+    // Attempt selection-box capture independently of lastSelected.
+    const startedSelectionBoxDrag =
+      simulationArea.mouseDown && tryStartSelectionBoxDrag();
+
+    if (startedSelectionBoxDrag) {
+      scheduleUpdate(0, 20, function () {
+        updateSelectionsAndPane();
+      });
+    } else if (lastSelected && (simulationArea.mouseDown || lastSelected.newElement)) {
       updateCanvasSet(true);
       let fn;
 
@@ -251,6 +269,10 @@ export function panMove(e: PointerLikeEvent): void {
         };
       } else {
         fn = function () {
+          if (simulationArea.mouseDown && tryStartSelectionBoxDrag()) {
+            updateSelectionsAndPane();
+            return;
+          }
           const selected = simulationArea.lastSelected as
             | { update?: () => unknown }
             | null
@@ -275,7 +297,7 @@ export function panMove(e: PointerLikeEvent): void {
 }
 
 /**
- * Ends a pan / drag on the canvas. Works for both touch and mouse.
+ * Ends a pan / drag on the canvas. Works for both mouse and touch.
  * @param e - mouse or touch event
  */
 export function panStop(e: PointerLikeEvent): void {
@@ -331,10 +353,11 @@ export function panStop(e: PointerLikeEvent): void {
     // small hack so Current circuit element should not spawn above last circuit element
     if (!isCopy.value) {
       findDimensions(globalScope);
-      simulationArea.mouseX = 100 + simulationArea.maxWidth || 0;
-      simulationArea.mouseY = simulationArea.minHeight || 0;
+      simulationArea.mouseX = 100 + (simulationArea.maxWidth ?? 0);
+      simulationArea.mouseY = simulationArea.minHeight ?? 0;
       getTap(e);
     }
+    onCanvasMouseUp();
   }
 }
 
@@ -359,10 +382,24 @@ export function onCanvasMouseUp(): void {
     updateRestrictedElementsList();
   }
 
-  // deselect multiple elements with click
-  if (!simulationArea.shiftDown && simulationArea.multipleObjectSelections.length > 0) {
-    if (!simulationArea.multipleObjectSelections.includes(lastSelected)) {
+  // deselect multiple elements with click on empty space outside the selection box
+  const clickedInsideSelectionBox = consumeSelectionBoxDrag();
+  const pendingShiftToggle = consumePendingShiftToggle();
+  if (simulationArea.multipleObjectSelections.length > 0) {
+    if (pendingShiftToggle && !clickedInsideSelectionBox) {
+      simulationArea.multipleObjectSelections = simulationArea.multipleObjectSelections.filter(
+        (x) => x !== pendingShiftToggle,
+      );
+      updateCanvasSet(true);
+      scheduleUpdate();
+    } else if (
+      !simulationArea.shiftDown &&
+      !clickedInsideSelectionBox &&
+      !simulationArea.multipleObjectSelections.includes(lastSelected)
+    ) {
       simulationArea.multipleObjectSelections = [];
+      updateCanvasSet(true);
+      scheduleUpdate();
     }
   }
 }

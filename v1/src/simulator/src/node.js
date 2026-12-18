@@ -10,6 +10,7 @@ import {
     updateCanvasSet,
     forceResetNodesSet,
     canvasMessageData,
+    deferShiftToggle,
 } from './engine'
 import Wire from './wire'
 import { colors } from './themer/themer'
@@ -728,7 +729,7 @@ export default class Node {
                     if (
                         simulationArea.multipleObjectSelections.includes(this)
                     ) {
-                        simulationArea.multipleObjectSelections = simulationArea.multipleObjectSelections.filter(x=> x !== this);
+                        deferShiftToggle(this)
                     } else {
                         simulationArea.multipleObjectSelections.push(this)
                     }
