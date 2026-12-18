@@ -185,7 +185,10 @@ function checkValidBitWidth() {
 }
 
 export function objectPropertyAttributeUpdate(e) {
-    if (this.type === 'number' && e?.type !== 'change') return
+    if (this.type === 'number' && e?.type !== 'change'){
+        if (this.dataset.lastValid === undefined) this.dataset.lastValid = this.value
+        return
+    }
     checkValidBitWidth()
     scheduleUpdate()
     updateCanvasSet(true)
@@ -194,11 +197,16 @@ export function objectPropertyAttributeUpdate(e) {
     let { value } = this
     if (this.type === 'number') {
         value = parseFloat(value)
-        if (Number.isNaN(value)) return
+        if (Number.isNaN(value)){
+            this.value = this.dataset.lastValid ?? ''
+            return
+        }
+        this.dataset.lastValid = String(value)
     }
     const target = prevPropertyObjGet() ?? simulationArea.lastSelected
     if (target && target[this.name]) {
         target[this.name](value)
+        if (target.deleted) prevPropertyObjSet(simulationArea.lastSelected)
     } else {
         circuitProperty[this.name](value)
     }
