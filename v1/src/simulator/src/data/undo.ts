@@ -4,6 +4,7 @@ import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
 import { errorDetectedGet, errorDetectedSet, forceResetNodesSet } from "../engine";
+import { simulationArea } from "../simulationArea";
 
 // Declare global variables
 declare let globalScope: Scope;
@@ -81,6 +82,8 @@ function createTempScope(scope: Scope): Scope | undefined {
 function updateGlobalScope(tempScope: Scope, ox: number, oy: number, scale: number) {
   scopeList[tempScope.id] = tempScope;
   globalScope = tempScope;
+  simulationArea.multipleObjectSelections = [];
+  simulationArea.lastSelected = undefined;
   globalScope.ox = ox;
   globalScope.oy = oy;
   globalScope.scale = scale;

@@ -188,6 +188,7 @@ export function resetPinch(): void {
 export function panStart(e: PointerLikeEvent): void {
   coordinate = getCoordinate(e);
   simulationArea.mouseDown = true;
+  consumeSelectionBoxDrag();
   // Deselect Input
   if (document.activeElement instanceof HTMLElement) {
     document.activeElement.blur();
@@ -361,8 +362,8 @@ export function onCanvasMouseUp(): void {
   }
 
   // deselect multiple elements with click on empty space outside the selection box
+  const clickedInsideSelectionBox = consumeSelectionBoxDrag();
   if (simulationArea.multipleObjectSelections.length > 0) {
-    const clickedInsideSelectionBox = consumeSelectionBoxDrag();
     if (
       !simulationArea.shiftDown &&
       !clickedInsideSelectionBox &&

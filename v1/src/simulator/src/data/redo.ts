@@ -4,6 +4,7 @@ import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
 import { errorDetectedGet, errorDetectedSet, forceResetNodesSet } from "../engine";
+import { simulationArea } from "../simulationArea";
 
 // Extend the Scope type to include missing properties
 interface ExtendedScope extends Scope {
@@ -77,6 +78,8 @@ export default function redo(scope: ExtendedScope = globalScope): void {
 
   // Update global scope
   globalScope = tempScope;
+  simulationArea.multipleObjectSelections = [];
+  simulationArea.lastSelected = undefined;
 
   // Restore view state
   globalScope.ox = backupOx;

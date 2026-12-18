@@ -13,6 +13,8 @@ import {
     objectSelectionSet,
     play,
     renderCanvas,
+    update,
+    updatePositionSet,
     updateSelectionsAndPane,
 } from '../src/engine';
 import { onCanvasMouseUp } from '../src/commands/pointer';
@@ -428,5 +430,35 @@ describe('data dir working', () => {
         updateSelectionsAndPane(globalScope);
         onCanvasMouseUp();
         expect(simulationArea.multipleObjectSelections).toContain(pastedInput);
+
+        // Full update() claims box drag on a pasted element before element/wire claiming
+        simulationArea.selected = false;
+        simulationArea.lastSelected = undefined;
+        simulationArea.mouseDown = true;
+        simulationArea.shiftDown = true;
+        simulationArea.mouseDownX = pastedInput.x;
+        simulationArea.mouseDownY = pastedInput.y;
+        simulationArea.mouseDownRawX = pastedInput.x * globalScope.scale + globalScope.ox;
+        simulationArea.mouseDownRawY = pastedInput.y * globalScope.scale + globalScope.oy;
+        simulationArea.mouseX = pastedInput.x + 20;
+        simulationArea.mouseY = pastedInput.y;
+        updatePositionSet(true);
+        update(globalScope);
+        expect(simulationArea.lastSelected).toBe(globalScope.root);
+        expect(simulationArea.multipleObjectSelections).toContain(pastedInput);
+        simulationArea.mouseDown = false;
+        simulationArea.shiftDown = false;
+        updatePositionSet(true);
+        update(globalScope);
+        onCanvasMouseUp();
+
+        // Undo / redo clears stale multipleObjectSelections from the replaced scope
+        scheduleBackup();
+        expect(simulationArea.multipleObjectSelections.length).toBeGreaterThan(0);
+        undo();
+        expect(simulationArea.multipleObjectSelections).toEqual([]);
+        simulationArea.multipleObjectSelections = [globalScope.Input[0]];
+        redo();
+        expect(simulationArea.multipleObjectSelections).toEqual([]);
     });
 });

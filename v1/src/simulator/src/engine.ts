@@ -618,9 +618,31 @@ export function update(scope: Scope | any = globalScope, updateEverything: boole
   }
   // Update UI position
   if (updatePosition || updateEverything) {
+    // Claim presses inside an active selection box before elements/wires handle them
+    if (
+      !simulationArea.selected &&
+      simulationArea.mouseDown &&
+      simulationArea.multipleObjectSelections.length > 0
+    ) {
+      const downX = (simulationArea.mouseDownRawX - globalScope.ox) / globalScope.scale;
+      const downY = (simulationArea.mouseDownRawY - globalScope.oy) / globalScope.scale;
+      if (isPointInSelectionBounds(downX, downY, simulationArea.multipleObjectSelections)) {
+        simulationArea.selected = true;
+        simulationArea.lastSelected = scope.root;
+        simulationArea.hover = scope.root;
+        draggingSelectionBox = true;
+        selectionBoxInteracted = true;
+        for (const obj of simulationArea.multipleObjectSelections) {
+          if ("startDragging" in obj && typeof obj.startDragging === "function") {
+            obj.startDragging();
+          }
+        }
+      }
+    }
     for (let i = 0; i < updateOrder.length; i++) {
       for (let j = 0; j < (scope as any)[updateOrder[i]].length; j++) {
-        updated = Boolean(updated) || Boolean((scope as any)[updateOrder[i]][j].update());
+        const elementUpdated = Boolean((scope as any)[updateOrder[i]][j].update());
+        updated = updated || elementUpdated;
       }
     }
   }
