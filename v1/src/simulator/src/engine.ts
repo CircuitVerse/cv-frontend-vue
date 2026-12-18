@@ -137,11 +137,20 @@ export function tryStartSelectionBoxDrag(scope: Scope | any = globalScope): bool
     simulationArea.multipleObjectSelections.length > 0 &&
     (!simulationArea.selected ||
       simulationArea.lastSelected?.objectType === "Wire" ||
-      simulationArea.shiftDown)
+      simulationArea.shiftDown ||
+      pendingShiftToggle !== undefined)
   ) {
     const downX = (simulationArea.mouseDownRawX - globalScope.ox) / globalScope.scale;
     const downY = (simulationArea.mouseDownRawY - globalScope.oy) / globalScope.scale;
     if (isPointInSelectionBounds(downX, downY, simulationArea.multipleObjectSelections)) {
+      const prevSelected = simulationArea.lastSelected as
+        | { objectType?: string; clicked?: boolean; wasClicked?: boolean }
+        | null
+        | undefined;
+      if (prevSelected?.objectType === "Node") {
+        prevSelected.clicked = false;
+        prevSelected.wasClicked = false;
+      }
       simulationArea.selected = true;
       simulationArea.lastSelected = scope.root;
       simulationArea.hover = scope.root;
@@ -149,7 +158,11 @@ export function tryStartSelectionBoxDrag(scope: Scope | any = globalScope): bool
       selectionBoxInteracted = true;
       pendingShiftToggle = undefined;
       for (const obj of simulationArea.multipleObjectSelections) {
-        if ("startDragging" in obj && typeof obj.startDragging === "function") {
+        if (
+          !(obj.objectType !== "Node" && "clicked" in obj && obj.clicked) &&
+          "startDragging" in obj &&
+          typeof obj.startDragging === "function"
+        ) {
           obj.startDragging();
         }
       }

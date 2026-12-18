@@ -1,3 +1,4 @@
+
 /**
  * Canvas pointer commands: pan, pinch-zoom, tap/double-tap and wheel-zoom.
  *
@@ -244,19 +245,25 @@ export function panMove(e: PointerLikeEvent): void {
     simulationArea.mouseX = Math.round(simulationArea.mouseXf / unit) * unit;
     simulationArea.mouseY = Math.round(simulationArea.mouseYf / unit) * unit;
     updateCanvasSet(true);
+
     const lastSelected = simulationArea.lastSelected as
       | { newElement?: boolean; update?: () => unknown }
       | null
       | undefined;
-    if (lastSelected && (simulationArea.mouseDown || lastSelected.newElement)) {
+
+    // Attempt selection-box capture independently of lastSelected.
+    const startedSelectionBoxDrag =
+      simulationArea.mouseDown && tryStartSelectionBoxDrag();
+
+    if (startedSelectionBoxDrag) {
+      scheduleUpdate(0, 20, function () {
+        updateSelectionsAndPane();
+      });
+    } else if (lastSelected && (simulationArea.mouseDown || lastSelected.newElement)) {
       updateCanvasSet(true);
       let fn;
 
-      if (simulationArea.mouseDown && tryStartSelectionBoxDrag()) {
-        fn = function () {
-          updateSelectionsAndPane();
-        };
-      } else if (simulationArea.lastSelected == globalScope.root) {
+      if (simulationArea.lastSelected == globalScope.root) {
         fn = function () {
           updateSelectionsAndPane();
         };
@@ -290,7 +297,7 @@ export function panMove(e: PointerLikeEvent): void {
 }
 
 /**
- * Ends a pan / drag on the canvas. Works for both touch and mouse.
+ * Ends a pan / drag on the canvas. Works for both mouse and touch.
  * @param e - mouse or touch event
  */
 export function panStop(e: PointerLikeEvent): void {
