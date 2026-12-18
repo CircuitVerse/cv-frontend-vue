@@ -136,7 +136,8 @@ export function tryStartSelectionBoxDrag(scope: Scope | any = globalScope): bool
     simulationArea.mouseDown &&
     simulationArea.multipleObjectSelections.length > 0 &&
     (!simulationArea.selected ||
-      simulationArea.lastSelected?.objectType === "Wire" ||
+      !simulationArea.lastSelected ||
+      !simulationArea.multipleObjectSelections.includes(simulationArea.lastSelected) ||
       simulationArea.shiftDown ||
       pendingShiftToggle !== undefined)
   ) {
@@ -144,12 +145,28 @@ export function tryStartSelectionBoxDrag(scope: Scope | any = globalScope): bool
     const downY = (simulationArea.mouseDownRawY - globalScope.oy) / globalScope.scale;
     if (isPointInSelectionBounds(downX, downY, simulationArea.multipleObjectSelections)) {
       const prevSelected = simulationArea.lastSelected as
-        | { objectType?: string; clicked?: boolean; wasClicked?: boolean }
+        | {
+            objectType?: string;
+            clicked?: boolean;
+            wasClicked?: boolean;
+            x?: number;
+            y?: number;
+            oldx?: number;
+            oldy?: number;
+          }
         | null
         | undefined;
-      if (prevSelected?.objectType === "Node") {
+      if (prevSelected && "clicked" in prevSelected) {
         prevSelected.clicked = false;
         prevSelected.wasClicked = false;
+        if (
+          prevSelected.objectType !== "Node" &&
+          typeof prevSelected.oldx === "number" &&
+          typeof prevSelected.oldy === "number"
+        ) {
+          prevSelected.x = prevSelected.oldx;
+          prevSelected.y = prevSelected.oldy;
+        }
       }
       simulationArea.selected = true;
       simulationArea.lastSelected = scope.root;
@@ -158,6 +175,11 @@ export function tryStartSelectionBoxDrag(scope: Scope | any = globalScope): bool
       selectionBoxInteracted = true;
       pendingShiftToggle = undefined;
       for (const obj of simulationArea.multipleObjectSelections) {
+        if (obj.objectType === "Node") {
+          const nodeObj = obj as { clicked?: boolean; wasClicked?: boolean };
+          nodeObj.clicked = false;
+          nodeObj.wasClicked = false;
+        }
         if (
           !(obj.objectType !== "Node" && "clicked" in obj && obj.clicked) &&
           "startDragging" in obj &&
@@ -518,6 +540,13 @@ export function updateSelectionsAndPane(scope: Scope | any = globalScope) {
         using shift + mouse movement to select an area but
         not shift + click
         */
+    if (draggingSelectionBox) {
+      for (const obj of simulationArea.multipleObjectSelections) {
+        if ("drag" in obj && typeof obj.drag === "function") {
+          obj.drag();
+        }
+      }
+    }
     simulationArea.lastSelected = undefined;
     simulationArea.selected = false;
     simulationArea.hover = undefined;

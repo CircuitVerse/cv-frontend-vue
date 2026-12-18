@@ -18,7 +18,10 @@ import {
     updatePositionSet,
     updateSelectionsAndPane,
 } from '../src/engine';
-import { onCanvasMouseUp, panMove, panStart } from '../src/commands/pointer';
+import { onCanvasMouseUp, panMove, panStart, panStop } from '../src/commands/pointer';
+import Node from '../src/node';
+import Input from '../src/modules/Input';
+import AndGate from '../src/modules/AndGate';
 import { getSelectionBounds } from '../src/canvasApi';
 import { copy, paste } from '../src/events';
 import { simulationArea } from '../src/simulationArea';
@@ -568,5 +571,128 @@ describe('data dir working', () => {
         expect(simulationArea.multipleObjectSelections).toEqual([]);
         expect(tryStartSelectionBoxDrag(globalScope)).toBe(false);
         simulationArea.mouseDown = false;
+    });
+
+    test('Shift-drag on selected intermediate Node does not create stray Nodes, unselected component inside box captures group drag on move, and immediate release flushes group movement', () => {
+        load(gatesCircuitData);
+        const inp = globalScope.Input[0];
+        const gate = globalScope.AndGate[0];
+        const ctx = simulationArea.context;
+        if (!ctx.measureText) ctx.measureText = vi.fn(() => ({ width: 10 }));
+        if (!ctx.save) ctx.save = vi.fn();
+        if (!ctx.restore) ctx.restore = vi.fn();
+        const midNode = new Node(1000, 1000, 2, globalScope.root);
+
+        // 1. Shift-group drag on a selected intermediate Node resets its clicked/wasClicked and creates no stray Nodes
+        simulationArea.multipleObjectSelections = [midNode];
+        const nodesBefore = globalScope.nodes.length;
+        const wiresBefore = globalScope.wires.length;
+
+        simulationArea.touch = false;
+        simulationArea.selected = false;
+        simulationArea.lastSelected = undefined;
+        simulationArea.shiftDown = true;
+        simulationArea.mouseDown = true;
+        simulationArea.mouseDownX = midNode.absX();
+        simulationArea.mouseDownY = midNode.absY();
+        simulationArea.mouseDownRawX = midNode.absX() * globalScope.scale + globalScope.ox;
+        simulationArea.mouseDownRawY = midNode.absY() * globalScope.scale + globalScope.oy;
+        simulationArea.mouseRawX = simulationArea.mouseDownRawX;
+        simulationArea.mouseRawY = simulationArea.mouseDownRawY;
+        simulationArea.mouseXf = midNode.absX();
+        simulationArea.mouseYf = midNode.absY();
+        simulationArea.mouseX = midNode.absX();
+        simulationArea.mouseY = midNode.absY();
+
+        updatePositionSet(true);
+        update(globalScope);
+        expect(midNode.wasClicked).toBe(true);
+        expect(simulationArea.lastSelected).toBeUndefined();
+        expect(globalScope.nodes.length).toBe(nodesBefore);
+
+        simulationArea.mouseX = midNode.absX() + 100;
+        simulationArea.mouseY = midNode.absY() + 100;
+        simulationArea.mouseRawX = simulationArea.mouseX * globalScope.scale + globalScope.ox;
+        simulationArea.mouseRawY = simulationArea.mouseY * globalScope.scale + globalScope.oy;
+        updatePositionSet(true);
+        update(globalScope);
+        expect(simulationArea.lastSelected).toBe(globalScope.root);
+        expect(midNode.clicked).toBe(false);
+        expect(midNode.wasClicked).toBe(false);
+        expect(globalScope.nodes.length).toBe(nodesBefore);
+
+        simulationArea.mouseDown = false;
+        simulationArea.shiftDown = false;
+        updatePositionSet(true);
+        update(globalScope);
+        onCanvasMouseUp();
+        expect(midNode.connections.length).toBe(0);
+        expect(globalScope.nodes.length).toBeLessThanOrEqual(nodesBefore);
+        expect(globalScope.wires.length).toBe(wiresBefore);
+
+        // 2. Unselected component inside selection box: plain click toggles it; drag > 4px captures group drag
+        const freshGate = new AndGate(1200, 1200, globalScope, 'RIGHT', 2, 1);
+        const unselectedInput = new Input(1200, 1200, globalScope, 'RIGHT', 1);
+        simulationArea.multipleObjectSelections = [freshGate];
+        const origUnselectedState = unselectedInput.state;
+        const pressX = unselectedInput.x;
+        const pressY = unselectedInput.y;
+
+        simulationArea.selected = false;
+        simulationArea.lastSelected = undefined;
+        simulationArea.mouseDown = true;
+        simulationArea.mouseDownX = pressX;
+        simulationArea.mouseDownY = pressY;
+        simulationArea.mouseDownRawX = pressX * globalScope.scale + globalScope.ox;
+        simulationArea.mouseDownRawY = pressY * globalScope.scale + globalScope.oy;
+        simulationArea.mouseRawX = simulationArea.mouseDownRawX;
+        simulationArea.mouseRawY = simulationArea.mouseDownRawY;
+        simulationArea.mouseXf = pressX;
+        simulationArea.mouseYf = pressY;
+        simulationArea.mouseX = pressX;
+        simulationArea.mouseY = pressY;
+
+        updatePositionSet(true);
+        update(globalScope);
+        expect(simulationArea.lastSelected).toBe(unselectedInput);
+        // Plain click (no move) works normally
+        expect(unselectedInput.state).not.toBe(origUnselectedState);
+
+        // Dragging > 4px captures group drag and restores unselectedInput
+        simulationArea.mouseX = pressX + 100;
+        simulationArea.mouseY = pressY;
+        simulationArea.mouseRawX = simulationArea.mouseX * globalScope.scale + globalScope.ox;
+        simulationArea.mouseRawY = simulationArea.mouseDownRawY;
+        updatePositionSet(true);
+        update(globalScope);
+        expect(simulationArea.lastSelected).toBe(globalScope.root);
+        expect(unselectedInput.x).toBe(pressX);
+        expect(freshGate.x).toBe(1200 + 100);
+
+        simulationArea.mouseDown = false;
+        updatePositionSet(true);
+        update(globalScope);
+        onCanvasMouseUp();
+
+        // 3. Immediate pointer release after panMove flushes group movement
+        simulationArea.multipleObjectSelections = [inp, gate];
+        const startInpX = inp.x;
+        const startGateX = gate.x;
+        const rect = simulationArea.canvas.getBoundingClientRect();
+        const boxCenterX = (inp.x + gate.x) / 2;
+        const boxCenterY = (inp.y + gate.y) / 2;
+        const startClientX = rect.left + (boxCenterX * globalScope.scale + globalScope.ox) / DPR;
+        const startClientY = rect.top + (boxCenterY * globalScope.scale + globalScope.oy) / DPR;
+
+        panStart({ clientX: startClientX, clientY: startClientY, preventDefault: vi.fn() });
+        panMove({
+            clientX: startClientX + 50 / DPR,
+            clientY: startClientY,
+        });
+        // Immediate release before 20ms timer fires
+        panStop({ preventDefault: vi.fn() });
+        onCanvasMouseUp();
+        expect(inp.x).toBeGreaterThan(startInpX);
+        expect(gate.x).toBeGreaterThan(startGateX);
     });
 });
