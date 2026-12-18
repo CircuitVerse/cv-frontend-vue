@@ -196,8 +196,9 @@ export function objectPropertyAttributeUpdate(e) {
         value = parseFloat(value)
         if (Number.isNaN(value)) return
     }
-    if (simulationArea.lastSelected && simulationArea.lastSelected[this.name]) {
-        simulationArea.lastSelected[this.name](value)
+    const target = prevPropertyObjGet() ?? simulationArea.lastSelected
+    if (target && target[this.name]) {
+        target[this.name](value)
     } else {
         circuitProperty[this.name](value)
     }
