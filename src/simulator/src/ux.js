@@ -202,7 +202,6 @@ export function objectPropertyAttributeUpdate(e) {
             return
         }
         this.dataset.lastValid = String(value)
-    
     }
     const target = prevPropertyObjGet() ?? simulationArea.lastSelected
     if (target && target[this.name]) {
