@@ -11,6 +11,7 @@
 import { toRefs } from "vue";
 import { simulationArea } from "../simulationArea";
 import {
+  consumeSelectionBoxDrag,
   scheduleUpdate,
   update,
   updateSelectionsAndPane,
@@ -331,8 +332,8 @@ export function panStop(e: PointerLikeEvent): void {
     // small hack so Current circuit element should not spawn above last circuit element
     if (!isCopy.value) {
       findDimensions(globalScope);
-      simulationArea.mouseX = 100 + simulationArea.maxWidth || 0;
-      simulationArea.mouseY = simulationArea.minHeight || 0;
+      simulationArea.mouseX = 100 + (simulationArea.maxWidth ?? 0);
+      simulationArea.mouseY = simulationArea.minHeight ?? 0;
       getTap(e);
     }
   }
@@ -359,10 +360,17 @@ export function onCanvasMouseUp(): void {
     updateRestrictedElementsList();
   }
 
-  // deselect multiple elements with click
-  if (!simulationArea.shiftDown && simulationArea.multipleObjectSelections.length > 0) {
-    if (!simulationArea.multipleObjectSelections.includes(lastSelected)) {
+  // deselect multiple elements with click on empty space outside the selection box
+  if (simulationArea.multipleObjectSelections.length > 0) {
+    const clickedInsideSelectionBox = consumeSelectionBoxDrag();
+    if (
+      !simulationArea.shiftDown &&
+      !clickedInsideSelectionBox &&
+      !simulationArea.multipleObjectSelections.includes(lastSelected)
+    ) {
       simulationArea.multipleObjectSelections = [];
+      updateCanvasSet(true);
+      scheduleUpdate();
     }
   }
 }

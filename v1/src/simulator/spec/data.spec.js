@@ -7,7 +7,16 @@ import { checkIfBackup, scheduleBackup } from '../src/data/backupCircuit';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
 import { scopeList } from '../src/circuit';
-import { errorDetectedGet, errorDetectedSet, play } from '../src/engine';
+import {
+    errorDetectedGet,
+    errorDetectedSet,
+    objectSelectionSet,
+    play,
+    renderCanvas,
+    updateSelectionsAndPane,
+} from '../src/engine';
+import { onCanvasMouseUp } from '../src/commands/pointer';
+import { getSelectionBounds } from '../src/canvasApi';
 import { copy, paste } from '../src/events';
 import { simulationArea } from '../src/simulationArea';
 import save from '../src/data/save';
@@ -319,5 +328,105 @@ describe('data dir working', () => {
         expect(
             simulationArea.multipleObjectSelections.every((obj) => obj.objectType !== 'Wire')
         ).toBe(true);
+
+        const bounds = getSelectionBounds(simulationArea.multipleObjectSelections);
+        expect(bounds).not.toBeNull();
+        expect(bounds.minX).toBeLessThanOrEqual(pastedInput.x - pastedInput.leftDimensionX);
+        expect(bounds.maxX).toBeGreaterThanOrEqual(pastedAndGate.x + pastedAndGate.rightDimensionX);
+
+        const ctx = simulationArea.context;
+        const rectSpy = vi.spyOn(ctx, 'rect');
+        renderCanvas(globalScope);
+
+        const expectedPadding = 10;
+        const scale = globalScope.scale;
+        const expectedW = Math.round((bounds.maxX - bounds.minX + expectedPadding * 2) * scale);
+        const expectedH = Math.round((bounds.maxY - bounds.minY + expectedPadding * 2) * scale);
+        expect(rectSpy).toHaveBeenCalledWith(
+            expect.any(Number),
+            expect.any(Number),
+            expectedW,
+            expectedH
+        );
+        expect(ctx.globalAlpha).toBe(1);
+        rectSpy.mockRestore();
+
+        // Remains visible even if Shift marquee selection is active
+        objectSelectionSet(true);
+        const shiftRectSpy = vi.spyOn(ctx, 'rect');
+        renderCanvas(globalScope);
+        expect(shiftRectSpy).toHaveBeenCalledWith(
+            expect.any(Number),
+            expect.any(Number),
+            expectedW,
+            expectedH
+        );
+        shiftRectSpy.mockRestore();
+        objectSelectionSet(false);
+
+        // Dragging from any point inside the bounding box moves all pasted elements and keeps selection
+        const origInputX = pastedInput.x;
+        const origGateX = pastedAndGate.x;
+        const insideX = (bounds.minX + bounds.maxX) / 2;
+        const insideY = (bounds.minY + bounds.maxY) / 2;
+        simulationArea.selected = false;
+        simulationArea.lastSelected = undefined;
+        simulationArea.mouseDown = true;
+        simulationArea.shiftDown = true;
+        simulationArea.mouseDownRawX = insideX * globalScope.scale + globalScope.ox;
+        simulationArea.mouseDownRawY = insideY * globalScope.scale + globalScope.oy;
+        simulationArea.mouseDownX = Math.round(insideX / 10) * 10;
+        simulationArea.mouseDownY = Math.round(insideY / 10) * 10;
+        simulationArea.mouseX = simulationArea.mouseDownX + 40;
+        simulationArea.mouseY = simulationArea.mouseDownY;
+
+        updateSelectionsAndPane(globalScope);
+        updateSelectionsAndPane(globalScope);
+        expect(pastedInput.x).toBe(origInputX + 40);
+        expect(pastedAndGate.x).toBe(origGateX + 40);
+
+        simulationArea.mouseDown = false;
+        simulationArea.shiftDown = false;
+        updateSelectionsAndPane(globalScope);
+        onCanvasMouseUp();
+        expect(simulationArea.multipleObjectSelections).toContain(pastedInput);
+        expect(simulationArea.multipleObjectSelections).toContain(pastedAndGate);
+
+        // Clicking empty space outside the bounding box clears the selection
+        const updatedBounds = getSelectionBounds(simulationArea.multipleObjectSelections);
+        const outsideX = updatedBounds.maxX + 200;
+        const outsideY = updatedBounds.maxY + 200;
+        simulationArea.selected = false;
+        simulationArea.lastSelected = undefined;
+        simulationArea.mouseDown = true;
+        simulationArea.mouseDownRawX = outsideX * globalScope.scale + globalScope.ox;
+        simulationArea.mouseDownRawY = outsideY * globalScope.scale + globalScope.oy;
+        simulationArea.mouseDownX = Math.round(outsideX / 10) * 10;
+        simulationArea.mouseDownY = Math.round(outsideY / 10) * 10;
+
+        updateSelectionsAndPane(globalScope);
+        simulationArea.mouseDown = false;
+        updateSelectionsAndPane(globalScope);
+        onCanvasMouseUp();
+        expect(simulationArea.multipleObjectSelections).toEqual([]);
+
+        // Shift + drag keeps selection even if Shift is released before releasing the mouse button
+        simulationArea.selected = false;
+        simulationArea.lastSelected = undefined;
+        simulationArea.mouseDown = true;
+        simulationArea.shiftDown = true;
+        simulationArea.mouseDownX = pastedInput.x - 100;
+        simulationArea.mouseDownY = pastedInput.y - 100;
+        simulationArea.mouseDownRawX = simulationArea.mouseDownX * globalScope.scale + globalScope.ox;
+        simulationArea.mouseDownRawY = simulationArea.mouseDownY * globalScope.scale + globalScope.oy;
+        simulationArea.mouseX = pastedInput.x + 100;
+        simulationArea.mouseY = pastedInput.y + 100;
+
+        updateSelectionsAndPane(globalScope);
+        simulationArea.shiftDown = false;
+        simulationArea.mouseDown = false;
+        updateSelectionsAndPane(globalScope);
+        onCanvasMouseUp();
+        expect(simulationArea.multipleObjectSelections).toContain(pastedInput);
     });
 });

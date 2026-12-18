@@ -1,4 +1,5 @@
 import { EventQueue } from "../eventQueue";
+import type ContentionPendingData from "../contention";
 import type CircuitElement from "../circuitElement";
 import type { ICircuitElement } from "../types/circuitElement.types";
 import type Wire from "../wire";
@@ -20,11 +21,12 @@ export interface SimulationArea {
   prevScale: number;
   oldx: number;
   oldy: number;
-  objectList: ICircuitElement[];
-  maxHeight: number;
-  maxWidth: number;
-  minHeight: number;
-  minWidth: number;
+  objectList: ICircuitElement[] | string[];
+  maxHeight: number | undefined;
+  maxWidth: number | undefined;
+  minHeight: number | undefined;
+  minWidth: number | undefined;
+  contentionPending?: ContentionPendingData;
   multipleObjectSelections: SelectableElement[];
   copyList: SelectableElement[];
   shiftDown: boolean;
