@@ -11,6 +11,7 @@ import LSB from '../src/modules/LSB';
 import MSB from '../src/modules/MSB';
 import Counter from '../src/modules/Counter';
 import BitSelector from '../src/modules/BitSelector';
+import Tunnel from '../src/modules/Tunnel';
 import Scope, { scopeList } from '../src/circuit';
 import { runYosys } from '@yowasp/yosys';
 import { yosys2digitaljs } from 'yosys2digitaljs/core';
@@ -183,6 +184,26 @@ function exportBitSelector(bitWidth, data, index) {
         selector.resolve();
 
         return { code: verilog.exportVerilog(scope), selected: selector.output1.value };
+    } finally {
+        delete scopeList[scope.id];
+    }
+}
+
+function exportTunnelPair(bitWidth) {
+    const scope = new Scope('TunnelExport');
+    scopeList[scope.id] = scope;
+
+    try {
+        const input = new Input(0, 0, scope, 'RIGHT', bitWidth);
+        input.label = 'a';
+        const tunnelIn = new Tunnel(100, 0, scope, 'LEFT', bitWidth, 'T');
+        const tunnelOut = new Tunnel(100, 100, scope, 'RIGHT', bitWidth, 'T');
+        const output = new Output(200, 100, scope, 'LEFT', bitWidth);
+        output.label = 'y';
+        input.output1.connect(tunnelIn.inp1);
+        tunnelOut.inp1.connect(output.inp1);
+
+        return verilog.exportVerilog(scope);
     } finally {
         delete scopeList[scope.id];
     }
@@ -547,4 +568,20 @@ endmodule
         }, 60000);
     });
 
+    test.each([1, 4])('connects paired Tunnels in the exported Verilog (%i-bit)', async (bitWidth) => {
+        const code = exportTunnelPair(bitWidth);
+        const width = bitWidth > 1 ? `[${bitWidth - 1}:0] ` : '';
+        const proof = `
+module check(input ${width}a, output ok);
+    wire ${width}y;
+    TunnelExport dut(.a(a), .y(y));
+    assign ok = (y == a);
+endmodule
+`;
+        const logs = await checkVerilog(code + proof,
+            'prep -top check; flatten; sat -verify -prove ok 1');
+
+        expect(code).not.toContain('undefined');
+        expect(logs).toContain('SUCCESS!');
+    }, 60000);
 });
