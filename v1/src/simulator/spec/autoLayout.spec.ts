@@ -114,10 +114,8 @@ vi.mock("elkjs/lib/elk-api.js", () => ({
           if (src === junction.id && endpointPos.has(tgt)) pts.push(endpointPos.get(tgt)!);
           if (tgt === junction.id && endpointPos.has(src)) pts.push(endpointPos.get(src)!);
         }
-        junction.x =
-          pts.length > 0 ? snap10(pts.reduce((s, p) => s + p.x, 0) / pts.length) : 40;
-        junction.y =
-          pts.length > 0 ? snap10(pts.reduce((s, p) => s + p.y, 0) / pts.length) : 40;
+        junction.x = pts.length > 0 ? snap10(pts.reduce((s, p) => s + p.x, 0) / pts.length) : 40;
+        junction.y = pts.length > 0 ? snap10(pts.reduce((s, p) => s + p.y, 0) / pts.length) : 40;
         endpointPos.set(junction.id, { x: junction.x, y: junction.y });
       }
 
@@ -126,7 +124,10 @@ vi.mock("elkjs/lib/elk-api.js", () => ({
         const endPoint = endpointPos.get(edge.targets?.[0]);
         if (!startPoint || !endPoint) return edge;
         const bendPoints: Array<{ x: number; y: number }> = [];
-        if (Math.abs(startPoint.x - endPoint.x) >= 0.001 && Math.abs(startPoint.y - endPoint.y) >= 0.001) {
+        if (
+          Math.abs(startPoint.x - endPoint.x) >= 0.001 &&
+          Math.abs(startPoint.y - endPoint.y) >= 0.001
+        ) {
           const midX = snap10((startPoint.x + endPoint.x) / 2);
           bendPoints.push({ x: midX, y: startPoint.y }, { x: midX, y: endPoint.y });
         }
