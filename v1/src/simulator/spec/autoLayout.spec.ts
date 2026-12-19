@@ -12,8 +12,17 @@ import gatesCircuitData from "./circuits/gates-circuitdata.json";
 import logixFunction from "../src/data";
 import { circuitElementList } from "../src/metadata";
 import { simulationArea } from "../src/simulationArea";
+import { errorDetectedGet, errorDetectedSet } from "../src/engine";
+import { newCircuit, scopeList, switchCircuit } from "../src/circuit";
+import modules from "../src/modules";
+import Node from "../src/node";
 import { canonicaliseScope } from "../src/data/canonical";
-import { computeCircuitCentroid, generateElkLayout } from "../src/data/autoLayout";
+import {
+  buildIntermediateNodes,
+  computeCircuitCentroid,
+  generateElkLayout,
+} from "../src/data/autoLayout";
+import { addKeys, checkUpdate } from "../src/hotkey_binder/model/actions";
 import type {
   CanonicalComponent,
   CanonicalComponentPosition,
@@ -302,8 +311,56 @@ describe("Full Beautify Centroid Preservation", () => {
     }
 
     const beforeViewport = { scale: scope.scale, ox: scope.ox, oy: scope.oy };
-    const centroidBefore = computeCircuitCentroid(getScopeInstances(scope))!;
-    expect(centroidBefore).toBeDefined();
+    const initialCentroid = computeCircuitCentroid(getScopeInstances(scope))!;
+    expect(initialCentroid).toBeDefined();
+    const snap10 = (v: number) => Math.round(v / 10) * 10;
+
+    // Add a Text annotation, component-level subcircuitMetadata, and a dangling wire stub.
+    if (simulationArea.context && typeof simulationArea.context.measureText !== "function") {
+      (simulationArea.context as any).measureText = (text: string) => ({ width: text.length * 8 });
+    }
+    const textAnn = new (modules as any).Text(
+      snap10(initialCentroid.x),
+      snap10(initialCentroid.y),
+      scope,
+      "Keep me",
+    );
+    expect(scope.Text).toContain(textAnn);
+    const button = new (modules as any).Button(
+      snap10(initialCentroid.x) + 120,
+      snap10(initialCentroid.y) + 80,
+      scope,
+    );
+    button.subcircuitMetadata = {
+      ...button.subcircuitMetadata,
+      showInSubcircuit: true,
+      showLabelInSubcircuit: false,
+      x: 30,
+      y: 20,
+    };
+    const isolatedGate = new (modules as any).AndGate(
+      snap10(initialCentroid.x) + 200,
+      snap10(initialCentroid.y) + 150,
+      scope,
+    );
+    const stubTarget = new Node(
+      isolatedGate.output1.absX() + 40,
+      isolatedGate.output1.absY(),
+      2,
+      scope.root,
+      1,
+    );
+    isolatedGate.output1.connect(stubTarget);
+
+    const beforeInstances = getScopeInstances(scope);
+    const centroidBefore = computeCircuitCentroid(beforeInstances)!;
+    const beforeRelative = beforeInstances.map((inst) => ({
+      dx: inst.x - beforeInstances[0].x,
+      dy: inst.y - beforeInstances[0].y,
+    }));
+    const beforeNodeCount = scope.allNodes.filter((n: any) => n.type === 2).length;
+    const hashWithExtras = (await canonicaliseScope(scope)).canonicalHash;
+    expect(hashWithExtras).not.toBe("");
 
     simulationArea.multipleObjectSelections = [];
     await logixFunction.beautifyCircuit();
@@ -311,6 +368,30 @@ describe("Full Beautify Centroid Preservation", () => {
     const rebuiltScope = (global as any).globalScope;
     const afterInstances = getScopeInstances(rebuiltScope);
     const centroidAfter = computeCircuitCentroid(afterInstances)!;
+
+    // Ensure layout actually ran instead of returning a no-op.
+    const movedRelative = afterInstances.some((inst, idx) => {
+      const prev = beforeRelative[idx];
+      if (!prev) return false;
+      return inst.x - afterInstances[0].x !== prev.dx || inst.y - afterInstances[0].y !== prev.dy;
+    });
+    expect(movedRelative).toBe(true);
+
+    // Text annotations, component-level subcircuitMetadata, and dangling wire stubs survive.
+    expect(rebuiltScope.Text?.length ?? 0).toBe(1);
+    expect(rebuiltScope.Text[0].label).toBe("Keep me");
+    const restoredWithMeta = (rebuiltScope.Button ?? []).find(
+      (comp: any) => comp.subcircuitMetadata?.showInSubcircuit === true,
+    );
+    expect(restoredWithMeta).toBeDefined();
+    expect(restoredWithMeta.subcircuitMetadata.showLabelInSubcircuit).toBe(false);
+    expect(restoredWithMeta.subcircuitMetadata.x).toBe(30);
+    expect(restoredWithMeta.subcircuitMetadata.y).toBe(20);
+    expect(beforeNodeCount).toBeGreaterThan(0);
+    const danglingAfter = (rebuiltScope.AndGate ?? []).some(
+      (gate: any) => (gate.output1?.connections ?? []).length > 0,
+    );
+    expect(danglingAfter).toBe(true);
 
     expect(Math.abs(centroidAfter.x - centroidBefore.x)).toBeLessThanOrEqual(5);
     expect(Math.abs(centroidAfter.y - centroidBefore.y)).toBeLessThanOrEqual(5);
@@ -331,6 +412,139 @@ describe("Full Beautify Centroid Preservation", () => {
     expect(rebuiltScope.oy).toBe(beforeViewport.oy);
 
     const afterHash = (await canonicaliseScope(rebuiltScope)).canonicalHash;
-    expect(afterHash).toBe(beforeHash);
+    expect(afterHash).toBe(hashWithExtras);
+    expect(beforeHash).toBeDefined();
   }, 30000);
+
+  test("selecting a component warns without halting simulation", async () => {
+    load(gatesCircuitData);
+    const scope = (global as any).globalScope;
+    errorDetectedSet(false);
+    simulationArea.multipleObjectSelections = [scope.Input[0]];
+    await logixFunction.beautifyCircuit();
+    expect(errorDetectedGet()).toBe(false);
+    simulationArea.multipleObjectSelections = [];
+  });
+
+  test("beautifyCircuit aborts without overwriting a circuit created during async work", async () => {
+    load(gatesCircuitData);
+    const startScope = (global as any).globalScope;
+    const startId = String(startScope.id);
+    const beautifyPromise = logixFunction.beautifyCircuit();
+    const addedScope = newCircuit("ConcurrentTab", "concurrent_tab_id", false, false);
+    expect(addedScope).toBeDefined();
+    await beautifyPromise;
+
+    expect(scopeList.concurrent_tab_id).toBeDefined();
+    expect(scopeList[startId]).toBeDefined();
+    switchCircuit("concurrent_tab_id");
+  });
+
+  test("buildIntermediateNodes prunes collinear degree-two bends accurately", () => {
+    const edgeInfo = new Map<string, any>([
+      [
+        "n1_0",
+        {
+          netId: "n1",
+          source: { kind: "port", id: "c1.output1" },
+          target: { kind: "junction", id: "j1" },
+        },
+      ],
+      [
+        "n1_1",
+        {
+          netId: "n1",
+          source: { kind: "junction", id: "j1" },
+          target: { kind: "port", id: "c2.inp_0" },
+        },
+      ],
+    ]);
+    const routing = buildIntermediateNodes(
+      [
+        {
+          id: "n1_0",
+          sources: ["c1.output1"],
+          targets: ["j1"],
+          sections: [
+            {
+              id: "s0",
+              startPoint: { x: 0, y: 0 },
+              endPoint: { x: 100, y: 0 },
+              bendPoints: [
+                { x: 20, y: 0 },
+                { x: 50, y: 0 },
+                { x: 80, y: 0 },
+              ],
+            },
+          ],
+        },
+        {
+          id: "n1_1",
+          sources: ["j1"],
+          targets: ["c2.inp_0"],
+          sections: [
+            {
+              id: "s1",
+              startPoint: { x: 100, y: 0 },
+              endPoint: { x: 200, y: 0 },
+              bendPoints: [
+                { x: 130, y: 0 },
+                { x: 160, y: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+      edgeInfo,
+      new Map([["j1", { x: 100, y: 0 }]]),
+    );
+    expect(routing.n1.nodes.length).toBeLessThanOrEqual(2);
+    expect(routing.n1.connections.length).toBeGreaterThanOrEqual(1);
+  });
+
+  test("hotkey migration sets conflicting default to empty string and applies Mac defaults", () => {
+    const originalUserAgent = navigator.userAgent;
+    const targetProto = Object.getPrototypeOf(localStorage);
+    const hadProtoGet = typeof targetProto.get === "function";
+    const originalProtoGet = targetProto.get;
+    try {
+      Object.defineProperty(navigator, "userAgent", {
+        value: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)",
+        configurable: true,
+      });
+      if (!hadProtoGet) {
+        Object.defineProperty(targetProto, "get", {
+          value(key: string) {
+            const item = this.getItem(key);
+            return item ? JSON.parse(item) : null;
+          },
+          configurable: true,
+          writable: true,
+        });
+      }
+
+      localStorage.setItem(
+        "userKeys",
+        JSON.stringify({
+          "Save Online": "Meta + Shift + B",
+        }),
+      );
+      checkUpdate();
+      const migrated = JSON.parse(localStorage.getItem("userKeys") || "{}");
+      expect(migrated["Beautify Circuit"]).toBe("");
+      expect(migrated["Save Offline"]).toBe("Meta + Alt + S");
+      expect(() => addKeys("user")).not.toThrow();
+    } finally {
+      Object.defineProperty(navigator, "userAgent", {
+        value: originalUserAgent,
+        configurable: true,
+      });
+      if (!hadProtoGet) {
+        delete targetProto.get;
+      } else {
+        targetProto.get = originalProtoGet;
+      }
+      localStorage.removeItem("userKeys");
+    }
+  });
 });

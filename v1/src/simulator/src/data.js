@@ -10,19 +10,31 @@ import { colorThemes } from './themer/themer'
 import { showTourGuide } from './tutorials'
 import { createVerilogCircuit } from './Verilog2CV'
 import { generateVerilog } from './verilog'
-import { bitConverterDialog, showError, showMessage } from './utils'
+import { bitConverterDialog, showMessage } from './utils'
 import { keyBinder } from '#/components/DialogBox/CustomShortcut.vue'
 import { ExportProject } from '#/components/DialogBox/ExportProject.vue'
 import { ImportProject } from '#/components/DialogBox/ImportProject.vue'
 import { canonicaliseProject, canonicaliseScopeWithInstanceMap } from './data/canonical'
-import { importCanonical } from './data/importCanonical'
+import { importCanonical, resolvePortNode } from './data/importCanonical'
 import { scopeList, switchCircuit } from './circuit'
 import { backUp, scheduleBackup } from './data/backupCircuit'
 import { simulationArea } from './simulationArea'
 import { syncTestbenchWithScope } from './testbench'
-import { circuitElementList } from './metadata'
+import { annotationList, circuitElementList } from './metadata'
+import modules from './modules'
+import Node from './node'
 import { SimulatorStore } from '#/store/SimulatorStore/SimulatorStore'
+import { useActions } from '#/store/SimulatorStore/actions'
 import { useProjectStore } from '#/store/projectStore'
+
+/** Show an error toast without setting the simulation error flag. */
+const showErrorNotification = (message) => useActions().showMessage(message, 'error')
+
+function isScopeListUnchanged(expected) {
+  const current = getScopeList();
+  const keys = Object.keys(current);
+  return keys.length === expected.size && keys.every((k) => current[k] === expected.get(k));
+}
 
 /** Safely unwrap scopeList whether it's a plain object or a Vue ref */
 function getScopeList() {
@@ -83,14 +95,16 @@ async function triggerBeautifyCircuit() {
       component.type !== 2, // exclude intermediate nodes
   );
   if (selectedComponents.length > 0) {
-    showError(
+    showErrorNotification(
       "Partial circuit beautification is not yet available. Deselect all components to beautify the entire circuit.",
     );
     return;
   }
 
+  const startingScope = globalScope;
+  const activeCircuitId = String(startingScope.id);
+  const startingScopes = new Map(Object.entries(getScopeList()));
   const scopes = Object.values(getScopeList());
-  const activeCircuitId = String(globalScope.id);
   const savedScopeState = new Map(
     scopes.map((scope) => [
       String(scope.id),
@@ -99,17 +113,16 @@ async function triggerBeautifyCircuit() {
         history: [...scope.history],
         testbenchData: scope.testbenchData,
         subcircuitSymbol: scope.layout ? { ...scope.layout } : undefined,
-        subcircuitMetadata: new Map(
-          Object.keys(scope).filter((k) => k.endsWith("SubCircuitMetadata")).map((k) => [k, Reflect.get(scope, k)])
-        ),
+        viewport: { scale: scope.scale, ox: scope.ox, oy: scope.oy },
       },
     ]),
   );
   let importStarted = false;
+  let committedScopes;
   let originalProject;
   let nativeProjectBackup;
   try {
-    nativeProjectBackup = captureNativeProjectBackup(scopes);
+    nativeProjectBackup = captureNativeProjectBackup(scopes, startingScope.id);
   } catch (e) {
     console.error("[beautifyCircuit] Failed to capture native project backup:", e);
   }
@@ -119,15 +132,30 @@ async function triggerBeautifyCircuit() {
   beautifyInProgress = true;
 
   try {
-    // Capture full-circuit undo snapshot BEFORE import (for undo/redo history)
-    const preBeautifyBackup = JSON.stringify(backUp(globalScope));
+    // Capture undo snapshot and centroid from the starting circuit before any await.
+    const preBeautifyBackup = JSON.stringify(backUp(startingScope));
+    const startingInstances = circuitElementList.flatMap(
+      (typeName) => startingScope[typeName] ?? [],
+    );
+    const { computeCircuitCentroid } = await import("./data/autoLayout");
+    const originalCentroid = computeCircuitCentroid(startingInstances);
+    const expectedAnnotations = annotationList.reduce(
+      (sum, typeName) => sum + (startingScope[typeName]?.length ?? 0),
+      0,
+    );
 
     const project = await canonicaliseProject(scopes);
+    if (!isScopeListUnchanged(startingScopes)) {
+      showErrorNotification("Project changed during beautification. Operation cancelled.");
+      return;
+    }
+
     originalProject = JSON.parse(JSON.stringify(project));
     const activeCircuit = project.circuits[activeCircuitId];
     if (!activeCircuit) {
       throw new Error(`Active circuit "${activeCircuitId}" was not found.`);
     }
+    const originalLayout = activeCircuit.layout;
 
     // Store original canonical hash for logic integrity verification
     const originalHash = project.canonicalHash;
@@ -140,7 +168,7 @@ async function triggerBeautifyCircuit() {
     }
 
     const lockedByScope = new Map();
-    for (const scope of Object.values(getScopeList())) {
+    for (const scope of scopes) {
       const hasLocked = Object.keys(scope).some((key) => {
         const list = scope[key];
         return Array.isArray(list) && list.some((comp) => comp?.isPositionLocked);
@@ -148,6 +176,10 @@ async function triggerBeautifyCircuit() {
       if (!hasLocked) continue;
 
       const { instanceToId } = await canonicaliseScopeWithInstanceMap(scope, childHashes);
+      if (!isScopeListUnchanged(startingScopes)) {
+        showErrorNotification("Project changed during beautification. Operation cancelled.");
+        return;
+      }
       const lockedMap = new Map();
       for (const [comp, canonicalId] of instanceToId) {
         if (comp?.isPositionLocked) {
@@ -159,20 +191,38 @@ async function triggerBeautifyCircuit() {
       }
     }
 
-    // Preserve Scope-shaped layout (width, height, title_x, title_y, titleEnabled)
-    // and subcircuitMetadata before clearing canonical layout.
+    // Preserve scope symbol, annotations, component-level subcircuitMetadata, and
+    // dangling wire stubs (< 2 ports) before clearing activeCircuit.layout.
     const savedSubcircuitSymbol = savedScopeState.get(activeCircuitId)?.subcircuitSymbol;
+    const savedAnnotations = originalLayout?.annotations ?? [];
     const savedSubcircuitMetadata = new Map();
-    for (const [key, value] of Object.entries(activeCircuit)) {
-      if (key.endsWith("SubCircuitMetadata")) {
-        savedSubcircuitMetadata.set(key, Reflect.get(activeCircuit, key));
+    if (originalLayout) {
+      for (const [key, value] of Object.entries(originalLayout)) {
+        if (
+          key === "subcircuitSymbol" ||
+          key === "intermediateNodes" ||
+          key === "annotations"
+        ) {
+          continue;
+        }
+        if (value?.subcircuitMetadata) {
+          savedSubcircuitMetadata.set(key, { ...value.subcircuitMetadata });
+        }
+      }
+    }
+    const danglingStubs = [];
+    if (originalLayout?.intermediateNodes) {
+      for (const net of activeCircuit.netlist.nets) {
+        if (net.connections.length < 2 && originalLayout.intermediateNodes[net.id]) {
+          danglingStubs.push({ net, routing: originalLayout.intermediateNodes[net.id] });
+        }
       }
     }
 
-    // Preserve the active circuit's original bounding-box centroid before clearing layout.
-    const activeInstances = circuitElementList.flatMap((typeName) => globalScope[typeName] ?? []);
-    const { computeCircuitCentroid } = await import("./data/autoLayout");
-    const originalCentroid = computeCircuitCentroid(activeInstances);
+    if (!isScopeListUnchanged(startingScopes)) {
+      showErrorNotification("Project changed during beautification. Operation cancelled.");
+      return;
+    }
 
     activeCircuit.layout = undefined;
     importStarted = true;
@@ -181,52 +231,92 @@ async function triggerBeautifyCircuit() {
       : undefined;
     const result = await importCanonical(project, importOptions);
     if (!result.success) throw new Error(result.errors.join("\n"));
+    committedScopes = new Map(Object.entries(getScopeList()));
 
-    // Restore subcircuitSymbol and subcircuitMetadata after import
+    // Restore Scope-shaped subcircuit layout after import.
     if (savedSubcircuitSymbol) {
-      const rebuiltScope = getScopeList()[activeCircuitId];
-      if (rebuiltScope) {
-        rebuiltScope.layout = { ...savedSubcircuitSymbol };
+      const rebuiltActive = getScopeList()[activeCircuitId];
+      if (rebuiltActive) {
+        rebuiltActive.layout = { ...savedSubcircuitSymbol };
       }
     }
-    if (savedSubcircuitMetadata.size > 0) {
-      const rebuiltScope = getScopeList()[activeCircuitId];
-      if (rebuiltScope) {
-        for (const [key, value] of savedSubcircuitMetadata) {
-          Reflect.set(rebuiltScope, key, value);
+
+    // Restore locked component positions, component-level subcircuitMetadata,
+    // and dangling wire stubs using exact canonical IDs.
+    const scopesToMap = new Set(lockedByScope.keys());
+    if (savedSubcircuitMetadata.size > 0 || danglingStubs.length > 0) {
+      scopesToMap.add(activeCircuitId);
+    }
+    for (const scopeId of scopesToMap) {
+      const rebuiltScope = getScopeList()[scopeId];
+      if (!rebuiltScope) continue;
+      const { instanceMap } = await canonicaliseScopeWithInstanceMap(rebuiltScope, childHashes);
+      if (!isScopeListUnchanged(committedScopes)) {
+        showErrorNotification("Project changed during beautification. Operation cancelled.");
+        return;
+      }
+
+      const lockedMap = lockedByScope.get(scopeId);
+      if (lockedMap) {
+        for (const [canonicalId, pos] of lockedMap) {
+          const comp = instanceMap.get(canonicalId);
+          if (!comp) continue;
+          comp.x = pos.x;
+          comp.y = pos.y;
+          comp.isPositionLocked = true;
+          comp.update?.();
+        }
+      }
+
+      if (scopeId === activeCircuitId) {
+        for (const [canonicalId, metadata] of savedSubcircuitMetadata) {
+          const comp = instanceMap.get(canonicalId);
+          if (comp) Reflect.set(comp, "subcircuitMetadata", { ...metadata });
+        }
+        for (const { net, routing } of danglingStubs) {
+          let dx = 0;
+          let dy = 0;
+          if (net.connections.length === 1) {
+            const portRef = net.connections[0];
+            const compId = portRef.slice(0, portRef.indexOf("."));
+            const oldPos = originalLayout?.[compId];
+            const rebuiltComp = instanceMap.get(compId);
+            if (oldPos && rebuiltComp) {
+              dx = rebuiltComp.x - oldPos.x;
+              dy = rebuiltComp.y - oldPos.y;
+            }
+          }
+          const junctionNodes = routing.nodes.map(
+            (pt) => new Node(pt.x + dx, pt.y + dy, 2, rebuiltScope.root, net.bitWidth),
+          );
+          const resolve = (ep) =>
+            typeof ep === "number" ? junctionNodes[ep] : resolvePortNode(ep, instanceMap);
+          for (const [a, b] of routing.connections) {
+            resolve(a)?.connect(resolve(b));
+          }
         }
       }
     }
 
-    // Apply locked component positions to the exact matching rebuilt instances
-    for (const [scopeId, lockedMap] of lockedByScope) {
-      const rebuiltScope = getScopeList()[scopeId];
-      if (!rebuiltScope) continue;
-      const { instanceMap } = await canonicaliseScopeWithInstanceMap(rebuiltScope, childHashes);
-      for (const [canonicalId, pos] of lockedMap) {
-        const comp = instanceMap.get(canonicalId);
-        if (!comp) continue;
-        comp.x = pos.x;
-        comp.y = pos.y;
-        comp.isPositionLocked = true;
-        comp.update?.();
-      }
-    }
-
-    for (const [id, state] of savedScopeState) {
-      const rebuiltScope = getScopeList()[id];
-      if (!rebuiltScope) continue;
-      rebuiltScope.backups = [...state.backups];
-      rebuiltScope.history = [...state.history];
-      rebuiltScope.testbenchData = state.testbenchData;
-    }
+    applySavedScopeState(savedScopeState);
 
     const rebuiltScope = getScopeList()[activeCircuitId];
     if (!rebuiltScope) {
       throw new Error(`Rebuilt circuit "${activeCircuitId}" was not found.`);
     }
 
-    // Capture undo snapshot BEFORE import (store pre-beautify state for undo)
+    // Rebuild saved annotations (Text, shapes, images) dropped when layout was cleared.
+    for (const ann of savedAnnotations) {
+      const Constructor = modules[ann.type];
+      if (typeof Constructor !== "function") continue;
+      const instance = new Constructor(ann.x, ann.y, rebuiltScope, ...ann.constructorParamaters);
+      instance.label = ann.label ?? "";
+      instance.labelDirection = ann.labelDirection;
+      instance.propagationDelay = ann.propagationDelay;
+    }
+
+    // Store pre-beautify snapshot for Undo. scheduleBackup() intentionally clears
+    // pending redo history when the new layout differs (standard edit semantics).
     if (rebuiltScope.backups[rebuiltScope.backups.length - 1] !== preBeautifyBackup) {
       rebuiltScope.backups.push(preBeautifyBackup);
     }
@@ -234,36 +324,49 @@ async function triggerBeautifyCircuit() {
     syncTestbenchWithScope(rebuiltScope);
 
     showMessage("Circuit layout updated.");
-
     showMessage("Verifying circuit integrity...");
 
+    const actualAnnotations = annotationList.reduce(
+      (sum, typeName) => sum + (rebuiltScope[typeName]?.length ?? 0),
+      0,
+    );
     const { canonicalHash: newHash } = await canonicaliseProject(Object.values(getScopeList()));
+    if (!isScopeListUnchanged(committedScopes)) {
+      showErrorNotification("Project changed during beautification. Operation cancelled.");
+      return;
+    }
 
-    if (newHash === originalHash) {
+    if (newHash === originalHash && actualAnnotations === expectedAnnotations) {
       showMessage("Circuit beautified successfully. Logic integrity verified.");
     } else {
-      // ── Progress: Test Failed, Attempting Restoration ──
-      console.error(`[beautifyCircuit] Logic integrity FAILED: hash changed!`);
-      console.error(`   Original: ${originalHash}`);
-      console.error(`   After:    ${newHash}`);
+      if (newHash !== originalHash) {
+        console.error(`[beautifyCircuit] Logic integrity FAILED: hash changed!`);
+        console.error(`   Original: ${originalHash}`);
+        console.error(`   After:    ${newHash}`);
+      } else {
+        console.error(
+          `[beautifyCircuit] Annotation count mismatch: expected ${expectedAnnotations}, got ${actualAnnotations}`,
+        );
+      }
 
       const restored = await restorePreBeautifyState({
         originalProject,
         nativeProjectBackup,
         savedScopeState,
         targetFocusId: activeCircuitId,
+        expectedScopes: committedScopes,
       });
-      if (restored) {
-        showError("Circuit integrity check failed. Original circuit restored.");
-      } else {
-        showError("Circuit integrity check failed. Unable to restore the original circuit.");
-      }
+      showErrorNotification(
+        restored
+          ? "Circuit integrity check failed. Original circuit restored."
+          : "Circuit integrity check failed. Unable to restore the original circuit.",
+      );
     }
   } catch (err) {
     console.error("[beautifyCircuit] Error:", err);
     const errMsg = err instanceof Error ? err.message : String(err);
-    if (!importStarted) {
-      showError(`Circuit beautification failed: ${errMsg}`);
+    if (!importStarted || (committedScopes && !isScopeListUnchanged(committedScopes))) {
+      showErrorNotification(`Circuit beautification failed: ${errMsg}`);
       return;
     }
     const restored = await restorePreBeautifyState({
@@ -271,8 +374,9 @@ async function triggerBeautifyCircuit() {
       nativeProjectBackup,
       savedScopeState,
       targetFocusId: activeCircuitId,
+      expectedScopes: committedScopes,
     });
-    showError(
+    showErrorNotification(
       restored
         ? `Circuit beautification failed. Original circuit restored: ${errMsg}`
         : `Circuit beautification failed and the original circuit could not be restored. Project state may be incomplete: ${errMsg}`,
@@ -286,7 +390,7 @@ async function triggerBeautifyCircuit() {
  * Captures a serialized native CircuitVerse project backup in dependency order
  * without prompting or mutating UI/store state.
  */
-function captureNativeProjectBackup(scopes) {
+function captureNativeProjectBackup(scopes, focussedCircuitId = globalScope.id) {
   const scopeById = new Map(scopes.map((s) => [String(s.id), s]));
   const orderedScopes = [];
   const visited = new Set();
@@ -313,19 +417,24 @@ function captureNativeProjectBackup(scopes) {
     name: projectStore.getProjectNameDefined ? projectStore.getProjectName.trim() : "Untitled",
     timePeriod: simulationArea.timePeriod,
     clockEnabled: simulationArea.clockEnabled,
-    focussedCircuit: String(globalScope.id),
+    focussedCircuit: String(focussedCircuitId),
     orderedTabs: (simulatorStore.circuit_list || []).map((c) => String(c.id)),
     scopes: orderedScopes,
   });
 }
 
-function applySavedScopeState(savedScopeState) {
+function applySavedScopeState(savedScopeState, restoreViewport = false) {
   for (const [id, state] of savedScopeState) {
     const restoredScope = getScopeList()[id];
     if (!restoredScope) continue;
     restoredScope.backups = [...state.backups];
     restoredScope.history = [...state.history];
     restoredScope.testbenchData = state.testbenchData;
+    if (restoreViewport && state.viewport) {
+      restoredScope.scale = state.viewport.scale;
+      restoredScope.ox = state.viewport.ox;
+      restoredScope.oy = state.viewport.oy;
+    }
   }
 }
 
@@ -339,7 +448,10 @@ async function restorePreBeautifyState({
   nativeProjectBackup,
   savedScopeState,
   targetFocusId,
+  expectedScopes,
 }) {
+  if (expectedScopes && !isScopeListUnchanged(expectedScopes)) return false;
+
   let restored = false;
 
   if (originalProject) {
@@ -358,7 +470,7 @@ async function restorePreBeautifyState({
   if (!restored && nativeProjectBackup) {
     try {
       load(JSON.parse(nativeProjectBackup));
-      applySavedScopeState(savedScopeState);
+      applySavedScopeState(savedScopeState, true);
       restored = true;
     } catch (fallbackErr) {
       console.error("[beautifyCircuit] Native project restore failed:", fallbackErr);
