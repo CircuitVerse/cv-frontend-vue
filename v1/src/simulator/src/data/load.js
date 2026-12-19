@@ -99,14 +99,6 @@ function loadModule(data, scope) {
     ) {
         obj.outputBitWidth = obj.quotient.bitWidth
     }
-    if (
-        obj.objectType === 'verilogDivider' &&
-        obj.quotient.lefty === 0 &&
-        obj.remainder.lefty === 0
-    ) {
-        moveNodeWithOrthogonalWires(obj.quotient, 20, -10)
-        moveNodeWithOrthogonalWires(obj.remainder, 20, 10)
-    }
     if (data.subcircuitMetadata)
         obj.subcircuitMetadata = data['subcircuitMetadata']
 }
@@ -163,6 +155,19 @@ export function loadScope(scope, data) {
                     loadModule(data[ML[i]][j], scope)
                 }
             }
+        }
+    }
+    // Route legacy divider outputs only after all module parents and saved
+    // nodes have been restored, so node indices and endpoints stay stable.
+    const dividers = new Set(
+        scope.allNodes
+            .map((node) => node.parent)
+            .filter((parent) => parent.objectType === 'verilogDivider')
+    )
+    for (const divider of dividers) {
+        if (divider.quotient.lefty === 0 && divider.remainder.lefty === 0) {
+            moveNodeWithOrthogonalWires(divider.quotient, 20, -10)
+            moveNodeWithOrthogonalWires(divider.remainder, 20, 10)
         }
     }
     // Update wires according

@@ -49,6 +49,12 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+async function hashCanonicalChildren(hashes: string[]): Promise<string> {
+  const data = new TextEncoder().encode(JSON.stringify([...hashes].sort()));
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 /** Returns constructor parameters emitted by customSave(). */
 function getConstructorParams(properties: CanonicalComponent["properties"]): CanonicalJsonValue[] {
   return properties.constructorParamaters ?? [];
@@ -450,7 +456,7 @@ async function importSingleScope(
     if (
       quotientWidth !== undefined &&
       quotientWidth === remainderWidth &&
-      quotientWidth > instance.outputBitWidth
+      quotientWidth !== instance.outputBitWidth
     ) {
       instance.setOutputBitWidth(quotientWidth);
       migrationState.didMigrate = true;
@@ -594,10 +600,17 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
   if (results.success) {
     try {
       const projectResult = await canonicaliseProject(Array.from(scopeMap.values()));
-      const match = projectWasMigrated || projectResult.canonicalHash === json.canonicalHash;
+      const childHashesMatch = Array.from(scopeMap.entries()).every(
+        ([id]) => projectResult.circuits[String(id)]?.canonicalHash === originalChildHashes.get(id),
+      );
+      const normalizedProjectHash = await hashCanonicalChildren(
+        Array.from(originalChildHashes.values()),
+      );
+      const match =
+        childHashesMatch && projectResult.canonicalHash === normalizedProjectHash;
       console.log(
         `[importCanonical] Project Round-trip check\n` +
-          `  Expected project hash: ${json.canonicalHash}\n` +
+          `  Expected project hash: ${projectWasMigrated ? normalizedProjectHash : json.canonicalHash}\n` +
           `  Actual project hash:   ${projectResult.canonicalHash}\n` +
           `  Result:                ${match ? "PASS" : "FAIL"}`,
       );
