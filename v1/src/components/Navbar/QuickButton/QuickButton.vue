@@ -63,7 +63,9 @@
         title="Beautify Circuit (Ctrl+Shift+B)"
         :aria-label="t('simulator.nav.tools.beautify_circuit')"
         @click="beautifyCircuitAction"
-      >✨</button>
+      >
+        <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
+      </button>
     </div>
     <ZoomControls />
   </div>
@@ -200,17 +202,17 @@ function dragover(): void {
 .quick-btn-beautify {
   background: transparent;
   border: none;
-  color: #f0e68c;
-  font-size: 16px;
+  color: #ddd;
+  font-size: 14px;
   cursor: pointer;
   line-height: 1;
   padding: 0 2px;
-  transition: transform 0.15s ease, filter 0.15s ease;
+  transition: color 0.15s ease, transform 0.15s ease;
 }
 
 .quick-btn-beautify:hover {
-  transform: scale(1.25) rotate(-10deg);
-  filter: brightness(1.3);
+  color: #fff;
+  transform: scale(1.1);
 }
 
 .zoom-slider {
@@ -325,6 +327,10 @@ input[type="range"]::-webkit-slider-thumb {
 
   .quick-btn-view {
     font-size: 1.25rem;
+  }
+
+  .quick-btn-beautify {
+    font-size: 1.15rem;
   }
 }
 </style>
