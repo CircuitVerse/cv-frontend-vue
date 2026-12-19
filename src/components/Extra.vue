@@ -272,6 +272,7 @@ import TimingDiagramMobile from './Panels/TimingDiagramPanel/TimingDiagramMobile
 import ElementsPanelMobile from './Panels/ElementsPanel/ElementsPanelMobile.vue'
 import PropertiesPanelMobile from './Panels/PropertiesPanel/PropertiesPanelMobile.vue'
 import { simulationArea } from '#/simulator/src/simulationArea'
+import { scheduleUpdate, updateCanvasSet } from '#/simulator/src/engine'
 import { paste } from '#/simulator/src/events'
 import  { panStart, panMove, panStop, onCanvasMouseUp } from '#/simulator/src/listeners'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
@@ -311,10 +312,12 @@ const propertiesBtnClick = () => {
 }
 
 const onWindowMouseUp = (e: MouseEvent) => {
-    if (!simulationArea.mouseDown || simulationArea.touch) return
+    if (!simulationArea.mouseDown || simulationArea.touch || e.buttons !== 0) return
     simulationArea.touch = false
     panStop(e)
     onCanvasMouseUp()
+    updateCanvasSet(true)
+    scheduleUpdate(1)
 }
 
 const onWindowTouchEnd = (e: TouchEvent) => {

@@ -24,6 +24,7 @@
 <script lang="ts" setup>
 import { onMounted, onUnmounted } from 'vue'
 import { simulationArea } from '#/simulator/src/simulationArea'
+import { scheduleUpdate, updateCanvasSet } from '#/simulator/src/engine'
 import {
     panStart,
     panMove,
@@ -68,10 +69,12 @@ function onTouchEnd(e: TouchEvent) {
 }
 
 function onWindowMouseUp(e: MouseEvent) {
-    if (!simulationArea.mouseDown || simulationArea.touch) return
+    if (!simulationArea.mouseDown || simulationArea.touch || e.buttons !== 0) return
     simulationArea.touch = false
     panStop(e)
     onCanvasMouseUp()
+    updateCanvasSet(true)
+    scheduleUpdate(1)
 }
 
 function onWindowTouchEnd(e: TouchEvent) {

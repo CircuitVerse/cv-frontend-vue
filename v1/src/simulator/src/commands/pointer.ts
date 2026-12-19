@@ -290,7 +290,10 @@ export function panMove(e: PointerLikeEvent): void {
 export function panStop(e: PointerLikeEvent): void {
   const simulatorMobileStore = useSimulatorMobileStore();
   simulationArea.mouseDown = false;
-  if (simulationArea.touch && (e as TouchEvent).touches.length < 2) {
+  if (
+    simulationArea.touch &&
+    (e?.type === "touchcancel" || (e as TouchEvent).touches.length < 2)
+  ) {
     resetPinch();
   }
   if (!lightMode) {
