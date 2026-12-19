@@ -6,9 +6,10 @@ import decoderCircuitData from './circuits/Decoders-plexers-circuitdata.json';
 import { checkIfBackup, scheduleBackup } from '../src/data/backupCircuit';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
-import { scopeList } from '../src/circuit';
-import { errorDetectedGet, errorDetectedSet, play } from '../src/engine';
-import save, { generateSaveData, generateSaveDataSync } from '../src/data/save';
+import { newCircuit, scopeList, switchCircuit } from '../src/circuit';
+import { errorDetectedGet, errorDetectedSet, play, updateSimulationSet } from '../src/engine';
+import save, { generateSaveData, generateSaveDataSync, getTabsOrder } from '../src/data/save';
+import { useState } from '#/store/SimulatorStore/state';
 import {
     clearProject,
     newProject,
@@ -347,7 +348,6 @@ describe('data dir working', () => {
         window.embed = false;
 
         const origGetDeps = globalScope.getDependencies;
-        const origId = globalScope.id;
         const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
 
         try {
@@ -357,15 +357,103 @@ describe('data dir working', () => {
             window.onbeforeunload();
             expect(localStorage.getItem('recover')).toBe(validSnapshot);
 
-            globalScope.getDependencies = origGetDeps;
-            globalScope.id = null;
-            window.onbeforeunload();
-            expect(localStorage.getItem('recover')).toBe(validSnapshot);
+            const parseSpy = vi.spyOn(JSON, 'parse');
+            try {
+                globalScope.getDependencies = origGetDeps;
+                parseSpy.mockReturnValueOnce({
+                    ...gatesCircuitData,
+                    focussedCircuit: null,
+                });
+                window.onbeforeunload();
+                expect(localStorage.getItem('recover')).toBe(validSnapshot);
+
+                parseSpy.mockReturnValueOnce({
+                    ...gatesCircuitData,
+                    focussedCircuit: 'nonexistent-scope-id',
+                });
+                window.onbeforeunload();
+                expect(localStorage.getItem('recover')).toBe(validSnapshot);
+            } finally {
+                parseSpy.mockRestore();
+            }
         } finally {
             globalScope.getDependencies = origGetDeps;
-            globalScope.id = origId;
             errorLog.mockRestore();
         }
+    });
+
+    test('generateSaveDataSync selects a valid fallback focussedCircuit when globalScope is missing', async () => {
+        load(gatesCircuitData);
+        const origScope = globalScope;
+        const hiddenSubScope = newCircuit('VerilogSub', '999000111', true, false);
+        expect(hiddenSubScope.isVisible()).toBe(false);
+        switchCircuit(String(origScope.id));
+
+        const expectedFallbackId = Object.values(scopeList).find(
+            (scope) => scope && typeof scope.isVisible === 'function' && scope.isVisible()
+        )?.id;
+        expect(expectedFallbackId).toBe(origScope.id);
+
+        updateSimulationSet(false);
+        globalScope = undefined;
+        let serialized;
+        try {
+            serialized = generateSaveDataSync('RecoveredFallback', false);
+        } finally {
+            globalScope = origScope;
+            updateSimulationSet(true);
+        }
+
+        const parsed = JSON.parse(serialized);
+        expect(parsed.focussedCircuit).toBe(expectedFallbackId);
+        expect(
+            parsed.scopes.some((scope) => String(scope.id) === String(parsed.focussedCircuit))
+        ).toBe(true);
+
+        localStorage.setItem('recover', serialized);
+        confirmOptionMock.mockClear();
+        confirmOptionMock.mockResolvedValueOnce(true);
+        await recoverProject();
+        expect(Object.keys(scopeList)).toContain(String(expectedFallbackId));
+        expect(localStorage.getItem('recover')).toBeNull();
+    });
+
+    test('getTabsOrder falls back to Pinia circuit_list when tabsBar is missing and load reopens empty orderedTabs', () => {
+        load(gatesCircuitData);
+        newCircuit('SecondTab', '222222222');
+        const simulatorState = useState();
+        simulatorState.circuit_list.reverse();
+        const expectedOrder = simulatorState.circuit_list.map((circuit) => String(circuit.id));
+        expect(expectedOrder.length).toBeGreaterThanOrEqual(2);
+
+        const tabsBarEl = document.getElementById('tabsBar');
+        const parentEl = tabsBarEl?.parentNode ?? null;
+        const nextSiblingEl = tabsBarEl?.nextSibling ?? null;
+        tabsBarEl?.remove();
+
+        let fallbackSnapshot;
+        const savedCircuitList = [...simulatorState.circuit_list];
+        try {
+            expect(document.getElementById('tabsBar')).toBeNull();
+            expect(getTabsOrder()).toEqual(expectedOrder);
+            fallbackSnapshot = JSON.parse(generateSaveDataSync('TabsFallback', false));
+            expect(fallbackSnapshot.orderedTabs).toEqual(expectedOrder);
+
+            simulatorState.circuit_list = [];
+            expect(getTabsOrder()).toEqual(Object.keys(scopeList));
+        } finally {
+            simulatorState.circuit_list = savedCircuitList;
+            if (tabsBarEl && parentEl) {
+                parentEl.insertBefore(tabsBarEl, nextSiblingEl);
+            }
+        }
+
+        const emptyTabsSnapshot = { ...fallbackSnapshot, orderedTabs: [] };
+        expect(() => load(emptyTabsSnapshot)).not.toThrow();
+        expect(simulatorState.circuit_list.map((circuit) => String(circuit.id))).toHaveLength(
+            emptyTabsSnapshot.scopes.length
+        );
+        expect(() => switchCircuit('222222222')).not.toThrow();
     });
 
     test('recoverProject handles missing, corrupted, or non-object recovery entries safely', async () => {

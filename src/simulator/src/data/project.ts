@@ -182,6 +182,10 @@ window.onbeforeunload = function (event?: BeforeUnloadEvent) {
             typeof scope === "object" &&
             scope.id != null &&
             Array.isArray(scope.allNodes),
+        ) &&
+        parsed.focussedCircuit != null &&
+        parsed.scopes.some(
+          (scope: any) => String(scope.id) === String(parsed.focussedCircuit),
         )
       ) {
         localStorage.setItem("recover", data);
