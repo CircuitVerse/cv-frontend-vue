@@ -439,26 +439,20 @@ async function importSingleScope(
   const layoutErrors = applyComponentLayout(instanceMap, layout);
   if (layoutErrors.length > 0) return layoutErrors;
 
-  // Older canonical saves can have stale constructor output widths while
-  // both output nets retain the same wider width. Restore that configuration
-  // before connecting ports so valid legacy circuits continue to load.
+  // Legacy divider layouts saved both output ports at their shared center.
+  // In that format, output width followed the input width; net.bitWidth is a
+  // maximum across connected ports and cannot identify the divider's width.
   for (const component of components) {
     const instance = instanceMap.get(component.id);
     if (!(instance instanceof verilogDivider)) continue;
-
-    const quotientWidth = nets.find((net) =>
-      net.connections.includes(`${component.id}.quotient`),
-    )?.bitWidth;
-    const remainderWidth = nets.find((net) =>
-      net.connections.includes(`${component.id}.remainder`),
-    )?.bitWidth;
-
+    const componentPosition = layout[component.id] as CanonicalComponentPosition | undefined;
+    const portPositions = componentPosition?.portPositions;
     if (
-      quotientWidth !== undefined &&
-      quotientWidth === remainderWidth &&
-      quotientWidth !== instance.outputBitWidth
+      portPositions?.quotient?.y === 0 &&
+      portPositions?.remainder?.y === 0 &&
+      instance.outputBitWidth !== instance.bitWidth
     ) {
-      instance.setOutputBitWidth(quotientWidth);
+      instance.setOutputBitWidth(instance.bitWidth);
       migrationState.didMigrate = true;
     }
   }
@@ -558,6 +552,7 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
   const scopeMap = new Map<number, Scope>();
 
   const originalChildHashes = new Map<number, string>();
+  const migratedScopes = new Set<number>();
   let projectWasMigrated = false;
   for (const cid of topologicalOrder) {
     originalChildHashes.set(cid, json.circuits[String(cid)].canonicalHash);
@@ -565,7 +560,13 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
 
   for (const canonicalId of topologicalOrder) {
     const circuitData = json.circuits[String(canonicalId)];
-    const migrationState = { didMigrate: false };
+    const migrationState = {
+      didMigrate: circuitData.netlist.components.some(
+        (component) =>
+          component.type === "SubCircuit" &&
+          migratedScopes.has(Number(getConstructorParams(component.properties)[0])),
+      ),
+    };
 
     const currentScope = newCircuit(
       circuitData.projectMetadata.name,
@@ -588,6 +589,7 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
       migrationState,
     );
     projectWasMigrated ||= migrationState.didMigrate;
+    if (migrationState.didMigrate) migratedScopes.add(canonicalId);
     if (importErrors.length === 0) {
       results.imported++;
     }
@@ -606,8 +608,9 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
       const normalizedProjectHash = await hashCanonicalChildren(
         Array.from(originalChildHashes.values()),
       );
+      const expectedProjectHash = projectWasMigrated ? normalizedProjectHash : json.canonicalHash;
       const match =
-        childHashesMatch && projectResult.canonicalHash === normalizedProjectHash;
+        childHashesMatch && projectResult.canonicalHash === expectedProjectHash;
       console.log(
         `[importCanonical] Project Round-trip check\n` +
           `  Expected project hash: ${projectWasMigrated ? normalizedProjectHash : json.canonicalHash}\n` +
