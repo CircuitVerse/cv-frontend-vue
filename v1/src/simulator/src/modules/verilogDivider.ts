@@ -37,8 +37,8 @@ export default class verilogDivider extends CircuitElement {
     this.outputBitWidth = outputBitWidth;
     this.inpA = new Node(-20, -10, 0, this, this.bitWidth, "A");
     this.inpB = new Node(-20, 0, 0, this, this.bitWidth, "B");
-    this.quotient = new Node(20, -5, 1, this, this.outputBitWidth, "Quotient");
-    this.remainder = new Node(20, 5, 1, this, this.outputBitWidth, "Remainder");
+    this.quotient = new Node(20, -10, 1, this, this.outputBitWidth, "Quotient");
+    this.remainder = new Node(20, 10, 1, this, this.outputBitWidth, "Remainder");
   }
 
   /**

@@ -84,6 +84,19 @@ function loadModule(data, scope) {
             }
         }
     }
+    // Older divider saves placed both outputs at the center. Move those
+    // ports onto the interaction grid while keeping their restored nodes
+    // (and therefore their existing connections) intact.
+    if (
+        obj.objectType === 'verilogDivider' &&
+        obj.quotient.lefty === 0 &&
+        obj.remainder.lefty === 0
+    ) {
+        obj.quotient.lefty = -10
+        obj.remainder.lefty = 10
+        obj.quotient.updateRotation()
+        obj.remainder.updateRotation()
+    }
     if (data.subcircuitMetadata)
         obj.subcircuitMetadata = data['subcircuitMetadata']
 }

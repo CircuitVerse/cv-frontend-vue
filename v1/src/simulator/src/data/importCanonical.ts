@@ -133,6 +133,22 @@ function buildComponents(
     }
   }
 
+  // Canonical layouts can also contain the legacy overlapping divider
+  // outputs. Preserve the imported nodes and their connections, but migrate
+  // their positions onto the interaction grid.
+  for (const instance of instanceMap.values()) {
+    if (
+      instance.objectType === "verilogDivider" &&
+      instance.quotient.lefty === 0 &&
+      instance.remainder.lefty === 0
+    ) {
+      instance.quotient.lefty = -10;
+      instance.remainder.lefty = 10;
+      instance.quotient.updateRotation();
+      instance.remainder.updateRotation();
+    }
+  }
+
   return { instanceMap, errors };
 }
 
