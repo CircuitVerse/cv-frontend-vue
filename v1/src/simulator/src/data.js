@@ -344,7 +344,9 @@ async function triggerBeautifyCircuit() {
         rebuiltScope.backups.push(preBeautifyBackup);
       }
       scheduleBackup(rebuiltScope);
-      syncTestbenchWithScope(rebuiltScope);
+      if (rebuiltScope === globalScope) {
+        syncTestbenchWithScope(rebuiltScope);
+      }
     }
 
     if (registryChanged || !isScopeListUnchanged(committedScopes)) {
