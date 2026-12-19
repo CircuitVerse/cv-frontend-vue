@@ -343,6 +343,7 @@ describe("Full Beautify Centroid Preservation", () => {
       snap10(initialCentroid.y) + 150,
       scope,
     );
+    isolatedGate.label = "DanglingStubGate";
     const stubTarget = new Node(
       isolatedGate.output1.absX() + 40,
       isolatedGate.output1.absY(),
@@ -388,10 +389,16 @@ describe("Full Beautify Centroid Preservation", () => {
     expect(restoredWithMeta.subcircuitMetadata.x).toBe(30);
     expect(restoredWithMeta.subcircuitMetadata.y).toBe(20);
     expect(beforeNodeCount).toBeGreaterThan(0);
-    const danglingAfter = (rebuiltScope.AndGate ?? []).some(
-      (gate: any) => (gate.output1?.connections ?? []).length > 0,
+    const rebuiltIsolated = (rebuiltScope.AndGate ?? []).find(
+      (gate: any) => gate.label === "DanglingStubGate",
     );
-    expect(danglingAfter).toBe(true);
+    expect(rebuiltIsolated).toBeDefined();
+    const stubEndpoint = (rebuiltIsolated.output1?.connections ?? []).find(
+      (node: any) => node.type === 2,
+    );
+    expect(stubEndpoint).toBeDefined();
+    expect(stubEndpoint.absX() - rebuiltIsolated.output1.absX()).toBe(40);
+    expect(stubEndpoint.absY() - rebuiltIsolated.output1.absY()).toBe(0);
 
     expect(Math.abs(centroidAfter.x - centroidBefore.x)).toBeLessThanOrEqual(5);
     expect(Math.abs(centroidAfter.y - centroidBefore.y)).toBeLessThanOrEqual(5);
@@ -424,6 +431,22 @@ describe("Full Beautify Centroid Preservation", () => {
     await logixFunction.beautifyCircuit();
     expect(errorDetectedGet()).toBe(false);
     simulationArea.multipleObjectSelections = [];
+  });
+
+  test("beautifyCircuit aborts without overwriting an in-place edit during async work", async () => {
+    load(gatesCircuitData);
+    const scope = (global as any).globalScope;
+    const gate = scope.Input[0];
+    const beautifyPromise = logixFunction.beautifyCircuit();
+    gate.x += 70;
+    gate.label = "EditedInFlight";
+    gate.update?.();
+    await beautifyPromise;
+
+    const afterScope = (global as any).globalScope;
+    const edited = (afterScope.Input ?? []).find((inp: any) => inp.label === "EditedInFlight");
+    expect(edited).toBeDefined();
+    expect(edited.x).toBe(gate.x);
   });
 
   test("beautifyCircuit aborts without overwriting a circuit created during async work", async () => {
