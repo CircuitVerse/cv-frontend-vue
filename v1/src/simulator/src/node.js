@@ -1036,6 +1036,37 @@ export default class Node {
     }
 }
 
+/** Moves a node and keeps every attached wire orthogonal and selectable. */
+export function moveNodeWithOrthogonalWires(node, leftx, lefty) {
+    node.leftx = leftx
+    node.lefty = lefty
+    node.updateRotation()
+
+    for (const peer of [...node.connections]) {
+        const wire = node.scope.wires.find(
+            (candidate) =>
+                (candidate.node1 === node && candidate.node2 === peer) ||
+                (candidate.node2 === node && candidate.node1 === peer)
+        )
+        if (!wire) continue
+
+        const startX = node.absX()
+        const startY = node.absY()
+        const endX = peer.absX()
+        const endY = peer.absY()
+        wire.delete()
+
+        if (startX === endX || startY === endY) {
+            node.connect(peer)
+            continue
+        }
+
+        const bend = new Node(endX, startY, 2, node.scope.root, node.bitWidth)
+        node.connect(bend)
+        bend.connect(peer)
+    }
+}
+
 /**
  * delay in simulation of the node.
  * @category node

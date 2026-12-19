@@ -23,6 +23,8 @@ import type {
 } from "../types/canonical.types";
 import { updateSimulationSet, updateCanvasSet, gridUpdateSet, scheduleUpdate } from "../engine";
 import Node from "../node";
+import { moveNodeWithOrthogonalWires } from "../node";
+import verilogDivider from "../modules/verilogDivider";
 import SubCircuit from "../subcircuit";
 import plotArea from "../plotArea";
 import { simulationArea } from "../simulationArea";
@@ -130,22 +132,6 @@ function buildComponents(
       node.leftx = point.x;
       node.lefty = point.y;
       node.updateRotation();
-    }
-  }
-
-  // Canonical layouts can also contain the legacy overlapping divider
-  // outputs. Preserve the imported nodes and their connections, but migrate
-  // their positions onto the interaction grid.
-  for (const instance of instanceMap.values()) {
-    if (
-      instance.objectType === "verilogDivider" &&
-      instance.quotient.lefty === 0 &&
-      instance.remainder.lefty === 0
-    ) {
-      instance.quotient.lefty = -10;
-      instance.remainder.lefty = 10;
-      instance.quotient.updateRotation();
-      instance.remainder.updateRotation();
     }
   }
 
@@ -446,6 +432,29 @@ async function importSingleScope(
   const layoutErrors = applyComponentLayout(instanceMap, layout);
   if (layoutErrors.length > 0) return layoutErrors;
 
+  // Older canonical saves can have stale constructor output widths while
+  // both output nets retain the same wider width. Restore that configuration
+  // before connecting ports so valid legacy circuits continue to load.
+  for (const component of components) {
+    const instance = instanceMap.get(component.id);
+    if (!(instance instanceof verilogDivider)) continue;
+
+    const quotientWidth = nets.find((net) =>
+      net.connections.includes(`${component.id}.quotient`),
+    )?.bitWidth;
+    const remainderWidth = nets.find((net) =>
+      net.connections.includes(`${component.id}.remainder`),
+    )?.bitWidth;
+
+    if (
+      quotientWidth !== undefined &&
+      quotientWidth === remainderWidth &&
+      quotientWidth > instance.outputBitWidth
+    ) {
+      instance.setOutputBitWidth(quotientWidth);
+    }
+  }
+
   const annotationErrors = buildAnnotations(scope, layout.annotations);
 
   const wireErrors = wireComponents(instanceMap, nets, layout.intermediateNodes);
@@ -454,6 +463,14 @@ async function importSingleScope(
   const routingErrors = layout.intermediateNodes
     ? restoreIntermediateNodes(scope, layout.intermediateNodes, instanceMap, nets)
     : [];
+
+  for (const instance of instanceMap.values()) {
+    if (!(instance instanceof verilogDivider)) continue;
+    if (instance.quotient.lefty === 0 && instance.remainder.lefty === 0) {
+      moveNodeWithOrthogonalWires(instance.quotient, 20, -10);
+      moveNodeWithOrthogonalWires(instance.remainder, 20, 10);
+    }
+  }
 
   restoreScopeMetadata(scope, circuitData, layout);
 
