@@ -20,6 +20,7 @@ import { scopeList, switchCircuit } from './circuit'
 import { backUp, scheduleBackup } from './data/backupCircuit'
 import { simulationArea } from './simulationArea'
 import { syncTestbenchWithScope } from './testbench'
+import { circuitElementList } from './metadata'
 import { SimulatorStore } from '#/store/SimulatorStore/SimulatorStore'
 import { useProjectStore } from '#/store/projectStore'
 
@@ -82,7 +83,9 @@ async function triggerBeautifyCircuit() {
       component.type !== 2, // exclude intermediate nodes
   );
   if (selectedComponents.length > 0) {
-    showError("Partial Beautify is under development.");
+    showError(
+      "Partial circuit beautification is not yet available. Deselect all components to beautify the entire circuit.",
+    );
     return;
   }
 
@@ -128,7 +131,6 @@ async function triggerBeautifyCircuit() {
 
     // Store original canonical hash for logic integrity verification
     const originalHash = project.canonicalHash;
-    console.log(`🔍 [beautifyCircuit] Original circuit canonical hash: ${originalHash}`);
 
     // Keep locked components stationary - record their canonical IDs so each
     // locked instance can be matched 1-to-1 after importCanonical rebuilds scopes.
@@ -167,9 +169,17 @@ async function triggerBeautifyCircuit() {
       }
     }
 
+    // Preserve the active circuit's original bounding-box centroid before clearing layout.
+    const activeInstances = circuitElementList.flatMap((typeName) => globalScope[typeName] ?? []);
+    const { computeCircuitCentroid } = await import("./data/autoLayout");
+    const originalCentroid = computeCircuitCentroid(activeInstances);
+
     activeCircuit.layout = undefined;
     importStarted = true;
-    const result = await importCanonical(project);
+    const importOptions = originalCentroid
+      ? { targetCentroids: new Map([[Number(activeCircuitId), originalCentroid]]) }
+      : undefined;
+    const result = await importCanonical(project, importOptions);
     if (!result.success) throw new Error(result.errors.join("\n"));
 
     // Restore subcircuitSymbol and subcircuitMetadata after import
@@ -223,18 +233,14 @@ async function triggerBeautifyCircuit() {
     scheduleBackup(rebuiltScope);
     syncTestbenchWithScope(rebuiltScope);
 
-    // ── Progress: Beautification Done ──
-    showMessage("Beautification done");
+    showMessage("Circuit layout updated.");
 
-    // ── Progress: Post-Beautification Test Run ──
-    showMessage("🔬 Post-beautification logic integrity test running...");
+    showMessage("Verifying circuit integrity...");
 
     const { canonicalHash: newHash } = await canonicaliseProject(Object.values(getScopeList()));
 
     if (newHash === originalHash) {
-      // ── Progress: Test Verified ──
-      showMessage("Test verified: logic integrity preserved");
-      console.log(`[beautifyCircuit] Logic integrity VERIFIED: canonical hash preserved (${newHash})`);
+      showMessage("Circuit beautified successfully. Logic integrity verified.");
     } else {
       // ── Progress: Test Failed, Attempting Restoration ──
       console.error(`[beautifyCircuit] Logic integrity FAILED: hash changed!`);
@@ -248,17 +254,16 @@ async function triggerBeautifyCircuit() {
         targetFocusId: activeCircuitId,
       });
       if (restored) {
-        // ── Progress: Restoration Succeeded ──
-        showError("Test failed: logic integrity check failed — circuit restored");
+        showError("Circuit integrity check failed. Original circuit restored.");
       } else {
-        showError("Test failed: logic integrity check failed — restoration failed");
+        showError("Circuit integrity check failed. Unable to restore the original circuit.");
       }
     }
   } catch (err) {
     console.error("[beautifyCircuit] Error:", err);
     const errMsg = err instanceof Error ? err.message : String(err);
     if (!importStarted) {
-      showError(`Beautify Circuit failed: ${errMsg}`);
+      showError(`Circuit beautification failed: ${errMsg}`);
       return;
     }
     const restored = await restorePreBeautifyState({
@@ -269,8 +274,8 @@ async function triggerBeautifyCircuit() {
     });
     showError(
       restored
-        ? `Beautify Circuit failed: ${errMsg}`
-        : `Beautify Circuit failed (restoration failed — project may be incomplete): ${errMsg}`,
+        ? `Circuit beautification failed. Original circuit restored: ${errMsg}`
+        : `Circuit beautification failed and the original circuit could not be restored. Project state may be incomplete: ${errMsg}`,
     );
   } finally {
     beautifyInProgress = false;

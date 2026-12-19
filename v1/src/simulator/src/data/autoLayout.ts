@@ -4,6 +4,7 @@ import ELKWorker from "elkjs/lib/elk-worker.min.js?worker";
 import type Node from "../node";
 import type {
   CanonicalComponent,
+  CanonicalComponentPosition,
   CanonicalLayout,
   CanonicalNet,
   ComponentInstance,
@@ -580,8 +581,53 @@ export function buildIntermediateNodes(
 
 const GRID_SIZE = 10;
 
+export type CentroidPoint = {
+  x: number;
+  y: number;
+};
+
+type BoundingBox = {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+};
+
 function snap(value: number): number {
   return Math.round(value / GRID_SIZE) * GRID_SIZE;
+}
+
+function expandBounds(bbox: BoundingBox, x: number, y: number, instance: LayoutInstance): void {
+  const bounds = getBounds(instance);
+  bbox.minX = Math.min(bbox.minX, x - bounds.left);
+  bbox.maxX = Math.max(bbox.maxX, x + bounds.right);
+  bbox.minY = Math.min(bbox.minY, y - bounds.up);
+  bbox.maxY = Math.max(bbox.maxY, y + bounds.down);
+}
+
+/** Returns the bounding-box centroid of component instances using their rotated bounds. */
+export function computeCircuitCentroid(
+  instances: Iterable<LayoutInstance & { x: number; y: number }>,
+): CentroidPoint | undefined {
+  const bbox: BoundingBox = {
+    minX: Infinity,
+    maxX: -Infinity,
+    minY: Infinity,
+    maxY: -Infinity,
+  };
+  let count = 0;
+
+  for (const instance of instances) {
+    if (!instance || !Number.isFinite(instance.x) || !Number.isFinite(instance.y)) continue;
+    expandBounds(bbox, instance.x, instance.y, instance);
+    count++;
+  }
+
+  if (count === 0) return undefined;
+  return {
+    x: (bbox.minX + bbox.maxX) / 2,
+    y: (bbox.minY + bbox.maxY) / 2,
+  };
 }
 
 function defaultSubcircuitSymbol(instanceMap: Map<string, ComponentInstance>): SubcircuitSymbol {
@@ -618,6 +664,7 @@ export async function generateElkLayout(
   components: CanonicalComponent[],
   nets: CanonicalNet[],
   instanceMap: Map<string, ComponentInstance>,
+  targetCentroid?: CentroidPoint,
 ): Promise<CanonicalLayout> {
   const { graph, edgeInfo, junctions } = buildElkGraph(components, nets, instanceMap);
 
@@ -629,6 +676,7 @@ export async function generateElkLayout(
   const junctionIds = new Set(junctions.map((junction) => junction.id));
   const junctionPoints = new Map<string, ElkPoint>();
   const componentSnapDeltas = new Map<string, ElkPoint>();
+  const positionedComponentIds: string[] = [];
 
   for (const child of laidOut.children ?? []) {
     if (junctionIds.has(child.id)) {
@@ -672,6 +720,7 @@ export async function generateElkLayout(
       y: Y,
       labelDirection: instance.labelDirection,
     };
+    positionedComponentIds.push(child.id);
     componentSnapDeltas.set(child.id, {
       x: X - x,
       y: Y - y,
@@ -686,6 +735,44 @@ export async function generateElkLayout(
   );
   if (Object.keys(intermediateNodes).length > 0) {
     layout.intermediateNodes = intermediateNodes;
+  }
+
+  if (
+    targetCentroid &&
+    Number.isFinite(targetCentroid.x) &&
+    Number.isFinite(targetCentroid.y) &&
+    positionedComponentIds.length > 0
+  ) {
+    const bbox: BoundingBox = {
+      minX: Infinity,
+      maxX: -Infinity,
+      minY: Infinity,
+      maxY: -Infinity,
+    };
+    for (const childId of positionedComponentIds) {
+      const pos = layout[childId] as CanonicalComponentPosition;
+      const instance = instanceMap.get(childId) as LayoutInstance;
+      expandBounds(bbox, pos.x, pos.y, instance);
+    }
+
+    const centerAfterX = (bbox.minX + bbox.maxX) / 2;
+    const centerAfterY = (bbox.minY + bbox.maxY) / 2;
+    const offsetX = snap(targetCentroid.x - centerAfterX);
+    const offsetY = snap(targetCentroid.y - centerAfterY);
+
+    if (offsetX !== 0 || offsetY !== 0) {
+      for (const childId of positionedComponentIds) {
+        const pos = layout[childId] as CanonicalComponentPosition;
+        pos.x += offsetX;
+        pos.y += offsetY;
+      }
+      for (const routing of Object.values(layout.intermediateNodes ?? {})) {
+        for (const node of routing.nodes) {
+          node.x += offsetX;
+          node.y += offsetY;
+        }
+      }
+    }
   }
 
   return layout;

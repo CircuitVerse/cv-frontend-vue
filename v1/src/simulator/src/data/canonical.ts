@@ -847,8 +847,6 @@ export async function canonicaliseScopeWithInstanceMap(
     }),
   );
 
-  console.log(`[canonical] Canonical hash for scope "${scope.name}": ${canonicalHash}`);
-
   const verilogMetadata = {
     isVerilogCircuit: scope.verilogMetadata.isVerilogCircuit,
     isMainCircuit: scope.verilogMetadata.isMainCircuit,
@@ -1017,7 +1015,6 @@ export async function canonicaliseProject(
 
   const projectHash = await sha256(JSON.stringify([...circuitHashes].sort()));
   const projectMetadata = buildProjectMetadata(scopes, topologicalOrder);
-  console.log(`[canonical] Canonical hash for project: ${projectHash}`);
 
   return {
     formatVersion: "v1",
