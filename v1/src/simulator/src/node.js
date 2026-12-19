@@ -1054,16 +1054,22 @@ export function moveNodeWithOrthogonalWires(node, leftx, lefty) {
         const startY = node.absY()
         const endX = peer.absX()
         const endY = peer.absY()
-        wire.delete()
 
         if (startX === endX || startY === endY) {
-            node.connect(peer)
+            wire.updateData()
+            wire.type = startX === endX ? 'vertical' : 'horizontal'
             continue
         }
 
         const bend = new Node(endX, startY, 2, node.scope.root, node.bitWidth)
         node.connect(bend)
         bend.connect(peer)
+
+        // Install the replacement route before removing the old edge. Detach
+        // it directly so a degree-one intermediate endpoint is not deleted.
+        node.connections = node.connections.filter((connection) => connection !== peer)
+        peer.connections = peer.connections.filter((connection) => connection !== node)
+        node.scope.wires = node.scope.wires.filter((candidate) => candidate !== wire)
     }
 }
 

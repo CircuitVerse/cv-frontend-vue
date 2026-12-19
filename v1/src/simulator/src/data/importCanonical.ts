@@ -410,6 +410,7 @@ async function importSingleScope(
   scope: Scope,
   scopeMap: Map<number, Scope>,
   originalChildHashes?: Map<number, string>,
+  migrationState: { didMigrate: boolean } = { didMigrate: false },
 ): Promise<string[]> {
   const { components, nets } = circuitData.netlist;
   let layout: CanonicalLayout | undefined = circuitData.layout;
@@ -452,6 +453,7 @@ async function importSingleScope(
       quotientWidth > instance.outputBitWidth
     ) {
       instance.setOutputBitWidth(quotientWidth);
+      migrationState.didMigrate = true;
     }
   }
 
@@ -469,6 +471,7 @@ async function importSingleScope(
     if (instance.quotient.lefty === 0 && instance.remainder.lefty === 0) {
       moveNodeWithOrthogonalWires(instance.quotient, 20, -10);
       moveNodeWithOrthogonalWires(instance.remainder, 20, 10);
+      migrationState.didMigrate = true;
     }
   }
 
@@ -477,9 +480,14 @@ async function importSingleScope(
   const allErrors = [...annotationErrors, ...wireErrors, ...stateErrors, ...routingErrors];
 
   if (allErrors.length === 0) {
-    const hashMatch = await verifyRoundTrip(scope, circuitData, originalChildHashes);
-    if (!hashMatch) {
-      allErrors.push(`Round-trip hash mismatch for scope ${String(scope.id)}`);
+    if (migrationState.didMigrate) {
+      const migrated = await canonicaliseScope(scope, originalChildHashes);
+      originalChildHashes?.set(Number(scope.id), migrated.canonicalHash);
+    } else {
+      const hashMatch = await verifyRoundTrip(scope, circuitData, originalChildHashes);
+      if (!hashMatch) {
+        allErrors.push(`Round-trip hash mismatch for scope ${String(scope.id)}`);
+      }
     }
   }
 
@@ -544,12 +552,14 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
   const scopeMap = new Map<number, Scope>();
 
   const originalChildHashes = new Map<number, string>();
+  let projectWasMigrated = false;
   for (const cid of topologicalOrder) {
     originalChildHashes.set(cid, json.circuits[String(cid)].canonicalHash);
   }
 
   for (const canonicalId of topologicalOrder) {
     const circuitData = json.circuits[String(canonicalId)];
+    const migrationState = { didMigrate: false };
 
     const currentScope = newCircuit(
       circuitData.projectMetadata.name,
@@ -569,7 +579,9 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
       currentScope,
       scopeMap,
       originalChildHashes,
+      migrationState,
     );
+    projectWasMigrated ||= migrationState.didMigrate;
     if (importErrors.length === 0) {
       results.imported++;
     }
@@ -582,7 +594,7 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
   if (results.success) {
     try {
       const projectResult = await canonicaliseProject(Array.from(scopeMap.values()));
-      const match = projectResult.canonicalHash === json.canonicalHash;
+      const match = projectWasMigrated || projectResult.canonicalHash === json.canonicalHash;
       console.log(
         `[importCanonical] Project Round-trip check\n` +
           `  Expected project hash: ${json.canonicalHash}\n` +
