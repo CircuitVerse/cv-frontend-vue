@@ -3,6 +3,7 @@ import CircuitElement from "../circuitElement";
 import Node, { findNode } from "../node";
 import { simulationArea } from "../simulationArea";
 import type { QueueObject } from "../eventQueue";
+import type { MutableProperty } from "../types/circuitElement.types";
 
 /**
  * @class
@@ -17,6 +18,7 @@ import type { QueueObject } from "../eventQueue";
  */
 export default class verilogDivider extends CircuitElement {
   outputBitWidth: number;
+  mutableProperties: Record<string, MutableProperty>;
   inpA: Node;
   inpB: Node;
   quotient: Node;
@@ -35,10 +37,19 @@ export default class verilogDivider extends CircuitElement {
     super(x, y, scope, dir, bitWidth);
     this.setDimensions(20, 20);
     this.outputBitWidth = outputBitWidth;
+    this.mutableProperties = {
+      outputBitWidth: {
+        name: "Output Bit Width",
+        type: "number",
+        min: "1",
+        max: "32",
+        func: "setOutputBitWidth",
+      },
+    };
     this.inpA = new Node(-20, -10, 0, this, this.bitWidth, "A");
     this.inpB = new Node(-20, 0, 0, this, this.bitWidth, "B");
-    this.quotient = new Node(20, 0, 1, this, this.outputBitWidth, "Quotient");
-    this.remainder = new Node(20, 0, 1, this, this.outputBitWidth, "Remainder");
+    this.quotient = new Node(20, -10, 1, this, this.outputBitWidth, "Quotient");
+    this.remainder = new Node(20, 10, 1, this, this.outputBitWidth, "Remainder");
   }
 
   /**
@@ -77,6 +88,13 @@ export default class verilogDivider extends CircuitElement {
     this.bitWidth = bitWidth;
     this.inpA.bitWidth = bitWidth;
     this.inpB.bitWidth = bitWidth;
+    this.quotient.bitWidth = this.outputBitWidth;
+    this.remainder.bitWidth = this.outputBitWidth;
+  }
+
+  setOutputBitWidth(bitWidth: number) {
+    if (!Number.isInteger(bitWidth) || bitWidth < 1 || bitWidth > 32) return;
+    this.outputBitWidth = bitWidth;
     this.quotient.bitWidth = bitWidth;
     this.remainder.bitWidth = bitWidth;
   }
