@@ -77,7 +77,7 @@ vi.mock("codemirror", async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>();
   return {
     ...actual,
-    fromTextArea: vi.fn(() => ({ setValue: () => {} })),
+    fromTextArea: vi.fn(() => ({ setValue: () => { } })),
   };
 });
 
@@ -86,7 +86,7 @@ vi.mock("codemirror-editor-vue3", () => ({
 }));
 
 vi.mock("elkjs/lib/elk-worker.min.js?worker", () => ({
-  default: class FakeELKWorker {},
+  default: class FakeELKWorker { },
 }));
 
 vi.mock("elkjs/lib/elk-api.js", () => ({
@@ -228,7 +228,7 @@ describe("Full Beautify Centroid Preservation", () => {
       computeCircuitCentroid([makeFakeInstance({ x: Number.NaN, y: 100 }) as any]),
     ).toBeUndefined();
 
-    // Asymmetric bounds rotated DOWN: [left, right, up, down] = [up, down, left, right]
+    // Asymmetric bounds rotated DOWN: [left, right, up, down] = [down, up, left, right]
     const rotated = makeFakeInstance({
       x: 100,
       y: 200,
@@ -239,8 +239,8 @@ describe("Full Beautify Centroid Preservation", () => {
       downDimensionY: 25,
       nodeList: [],
     });
-    // left=5, right=25, up=10, down=30 -> box [95..125, 190..230] -> center (110, 210)
-    expect(computeCircuitCentroid([rotated as any])).toEqual({ x: 110, y: 210 });
+    // left=25, right=5, up=10, down=30 -> box [75..105, 190..230] -> center (90, 210)
+    expect(computeCircuitCentroid([rotated as any])).toEqual({ x: 90, y: 210 });
   });
 
   test("generateElkLayout shifts components and intermediate nodes to targetCentroid", async () => {

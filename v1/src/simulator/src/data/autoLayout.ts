@@ -82,13 +82,9 @@ function getBounds(instance: LayoutInstance): Bounds {
     if (instance.direction === "LEFT") {
       [left, right] = [right, left];
     } else if (instance.direction === "DOWN") {
-      // For DOWN: top extent becomes left edge, bottom extent becomes right edge.
-      // Horizontal extents map to vertical: left extent becomes up, right extent becomes down.
-      [left, right, up, down] = [up, down, left, right];
+      [left, right, up, down] = [down, up, left, right];
     } else if (instance.direction === "UP") {
-      // For UP: top extent becomes left edge, bottom extent becomes right edge.
-      // Horizontal extents map to vertical: right extent becomes up, left extent becomes down.
-      [left, right, up, down] = [up, down, right, left];
+      [left, right, up, down] = [down, up, right, left];
     }
   }
 
