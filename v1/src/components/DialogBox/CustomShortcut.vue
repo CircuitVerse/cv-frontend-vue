@@ -147,7 +147,7 @@ function updatePreference(e: MouseEvent) {
     document.getElementById('edit')!.style.border = 'none'
     document.getElementById('edit')!.style.display = 'block'
     document.getElementById('edit')!.focus()
-    ;[, targetPref.value] = e.target!.closest('div')!.children as [
+    ;[, targetPref.value] = Array.from((e.target as Element).closest('div')!.children) as [
         HTMLSpanElement,
         HTMLSpanElement
     ]
