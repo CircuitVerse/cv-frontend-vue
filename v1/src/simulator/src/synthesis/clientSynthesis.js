@@ -5,7 +5,7 @@ var requestId = 0
 var busy = false
 var activeTaskType = null
 var runCount = 0
-var pendingLintTask = null
+var pendingLintTasks = []
 var pendingSynthesizeTask = null
 
 var DEFAULT_SYNTHESIS_TIMEOUT_MS = 30000
@@ -31,17 +31,28 @@ function runWorkerTask(type, verilogCode, onProgress, options = {}) {
 
         if (busy) {
             if (type === 'lint') {
-                if (pendingLintTask) {
-                    pendingLintTask.resolve({ valid: null, superseded: true })
+                var consumer = options.consumer || 'default'
+                var shouldCoalesce = options.coalesce !== false
+                if (shouldCoalesce) {
+                    for (var i = pendingLintTasks.length - 1; i >= 0; i--) {
+                        if (pendingLintTasks[i].consumer === consumer && pendingLintTasks[i].coalesce) {
+                            pendingLintTasks[i].resolve({ valid: null, superseded: true })
+                            pendingLintTasks.splice(i, 1)
+                        }
+                    }
                 }
-                pendingLintTask = { verilogCode, onProgress, options, resolve, reject }
+                pendingLintTasks.push({
+                    consumer,
+                    coalesce: shouldCoalesce,
+                    verilogCode,
+                    onProgress,
+                    options,
+                    resolve,
+                    reject,
+                })
                 return
             }
             if (type === 'synthesize' && activeTaskType === 'lint') {
-                if (pendingLintTask) {
-                    pendingLintTask.resolve({ valid: null, superseded: true })
-                    pendingLintTask = null
-                }
                 if (pendingSynthesizeTask) {
                     pendingSynthesizeTask.reject(new Error('A newer Verilog synthesis task was queued'))
                 }
@@ -81,12 +92,12 @@ function executeTask(type, verilogCode, timeoutMs, onProgress, resolve, reject) 
                 break
 
             case 'result':
-                cleanup(true)
+                cleanup({ recycle: true })
                 resolve(e.data.data)
                 break
 
             case 'error':
-                cleanup(true)
+                cleanup({ recycle: true })
                 var err = new Error(e.data.message)
                 if (e.data.line) err.line = e.data.line
                 reject(err)
@@ -94,22 +105,27 @@ function executeTask(type, verilogCode, timeoutMs, onProgress, resolve, reject) 
         }
     }
 
-    function handleError(err) {
-        cleanup(false)
+    function disposeWorker() {
         currentWorker.terminate()
         if (worker === currentWorker) worker = null
         runCount = 0
+    }
+
+    function handleError(err) {
+        cleanup({ recycle: false, dispose: true })
         reject(new Error('Synthesis worker error: ' + (err.message || 'Unknown error')))
     }
 
-    function cleanup(shouldRecycle) {
+    function cleanup({ recycle = false, dispose = false } = {}) {
         busy = false
         activeTaskType = null
         clearTimeout(timer)
         currentWorker.removeEventListener('message', handleMessage)
         currentWorker.removeEventListener('error', handleError)
 
-        if (shouldRecycle) {
+        if (dispose) {
+            disposeWorker()
+        } else if (recycle) {
             maybeRecycleWorker(currentWorker)
         }
 
@@ -121,9 +137,8 @@ function executeTask(type, verilogCode, timeoutMs, onProgress, resolve, reject) 
             return
         }
 
-        if (pendingLintTask) {
-            var next = pendingLintTask
-            pendingLintTask = null
+        if (pendingLintTasks.length > 0) {
+            var next = pendingLintTasks.shift()
             runWorkerTask('lint', next.verilogCode, next.onProgress, next.options)
                 .then(next.resolve, next.reject)
         }
@@ -133,10 +148,7 @@ function executeTask(type, verilogCode, timeoutMs, onProgress, resolve, reject) 
     currentWorker.addEventListener('error', handleError)
 
     timer = setTimeout(() => {
-        cleanup(false)
-        currentWorker.terminate()
-        if (worker === currentWorker) worker = null
-        runCount = 0
+        cleanup({ recycle: false, dispose: true })
         var opName = type === 'lint' ? 'Verilog validation' : 'Verilog synthesis'
         var error = new Error(
             opName + ' timed out after ' + (timeoutMs / 1000) + ' seconds'
@@ -148,7 +160,7 @@ function executeTask(type, verilogCode, timeoutMs, onProgress, resolve, reject) 
     try {
         currentWorker.postMessage({ type, code: verilogCode, id: id })
     } catch (err) {
-        cleanup(false)
+        cleanup({ recycle: false, dispose: false })
         reject(new Error('Failed to send code to synthesis worker: ' + err.message))
     }
 }

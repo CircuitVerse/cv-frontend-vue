@@ -419,4 +419,61 @@ describe('Worker lifecycle: recycle after N runs', () => {
         })
         await expect(lint51).resolves.toEqual({ valid: true, message: 'Syntax Valid & Synthesizable' })
     })
+
+    test('disposes timed-out worker before dispatching queued synthesis on a fresh worker', async () => {
+        const stalledLint = validateVerilog('module slow; endmodule', null, { timeoutMs: 100 })
+        const firstWorker = mockWorkerInstance
+        const queuedSynth = synthesizeVerilog('module fast; endmodule', null, { timeoutMs: 5000 })
+
+        vi.advanceTimersByTime(150)
+        await expect(stalledLint).rejects.toThrow('Verilog validation timed out')
+
+        expect(firstWorker.terminate).toHaveBeenCalledTimes(1)
+        expect(mockWorkerInstance).not.toBe(firstWorker)
+        expect(mockWorkerInstance.postMessage).toHaveBeenCalledWith({
+            type: 'synthesize',
+            code: 'module fast; endmodule',
+            id: expect.any(Number),
+        })
+
+        const synthId = mockWorkerInstance.postMessage.mock.calls[0][0].id
+        mockWorkerInstance._postBack({ type: 'result', data: { devices: {} }, id: synthId })
+        await expect(queuedSynth).resolves.toEqual({ devices: {} })
+    })
+
+    test('coalesces lint requests only within the same consumer and preserves explicit validation', async () => {
+        const activeLint = validateVerilog('module a; endmodule', null, { consumer: 'editor-lint' })
+        const queuedEditorLint = validateVerilog('module b; endmodule', null, { consumer: 'editor-lint' })
+        const explicitValidate = validateVerilog('module c; endmodule', null, {
+            consumer: 'export-validate',
+            coalesce: false,
+        })
+        const newerEditorLint = validateVerilog('module d; endmodule', null, { consumer: 'editor-lint' })
+
+        await expect(queuedEditorLint).resolves.toEqual({ valid: null, superseded: true })
+
+        const id1 = mockWorkerInstance.postMessage.mock.calls[0][0].id
+        mockWorkerInstance._postBack({
+            type: 'result',
+            data: { valid: true, message: 'ok-a' },
+            id: id1,
+        })
+        await expect(activeLint).resolves.toEqual({ valid: true, message: 'ok-a' })
+
+        const id2 = mockWorkerInstance.postMessage.mock.calls[1][0].id
+        mockWorkerInstance._postBack({
+            type: 'result',
+            data: { valid: true, message: 'ok-c' },
+            id: id2,
+        })
+        await expect(explicitValidate).resolves.toEqual({ valid: true, message: 'ok-c' })
+
+        const id3 = mockWorkerInstance.postMessage.mock.calls[2][0].id
+        mockWorkerInstance._postBack({
+            type: 'result',
+            data: { valid: true, message: 'ok-d' },
+            id: id3,
+        })
+        await expect(newerEditorLint).resolves.toEqual({ valid: true, message: 'ok-d' })
+    })
 })

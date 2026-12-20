@@ -81,7 +81,7 @@ export async function validateCurrentVerilogCode() {
     try {
         const result = await validateVerilog(code, (progress) => {
             setVerilogOutput(progress, 'info')
-        })
+        }, { consumer: 'editor-validate', coalesce: false })
         if (result?.superseded) {
             return { valid: null, superseded: true }
         }
@@ -402,6 +402,17 @@ export default function generateVerilogCircuit(
         })
 }
 
+const linterConsumers = new WeakMap()
+let nextLinterConsumerId = 0
+
+function getLinterConsumerId(cm) {
+    if (!cm || typeof cm !== 'object') return 'lint'
+    if (!linterConsumers.has(cm)) {
+        linterConsumers.set(cm, 'cm-lint-' + ++nextLinterConsumerId)
+    }
+    return linterConsumers.get(cm)
+}
+
 export async function verilogLinter(text, options, cm) {
     var trimmed = text ? text.trim() : ''
     if (!trimmed || trimmed === '// Write Some Verilog Code Here!') {
@@ -409,7 +420,10 @@ export async function verilogLinter(text, options, cm) {
     }
 
     try {
-        const result = await validateVerilog(text, null, { timeoutMs: 60000 })
+        const result = await validateVerilog(text, null, {
+            timeoutMs: 60000,
+            consumer: getLinterConsumerId(cm),
+        })
         if (result?.superseded) {
             return null
         }

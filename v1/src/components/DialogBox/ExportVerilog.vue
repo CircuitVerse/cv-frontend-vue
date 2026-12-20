@@ -106,13 +106,17 @@ const code = ref('')
 const cmOptions = ref({})
 const isValidating = ref(false)
 const validationStatus = ref<ValidationStatus | null>(null)
+let documentGeneration = 0
+let activeValidationId = 0
 
 watch(
     () => SimulatorState.dialogBox.exportverilog_dialog,
     (isOpen) => {
+        documentGeneration++
         if (isOpen) {
             code.value = verilog.exportVerilog()
             validationStatus.value = null
+            isValidating.value = false
         }
     }
 )
@@ -141,11 +145,14 @@ onMounted(() => {
 
 function onCodeChange(newCode: string) {
     code.value = newCode
+    documentGeneration++
     validationStatus.value = null
 }
 
 async function validateVerilogCode() {
     if (isValidating.value) return
+    const gen = documentGeneration
+    const validationId = ++activeValidationId
     isValidating.value = true
     validationStatus.value = {
         type: 'info',
@@ -153,14 +160,19 @@ async function validateVerilogCode() {
     }
 
     try {
-        const result = (await validateVerilog(code.value, (progress: string) => {
-            validationStatus.value = {
-                type: 'info',
-                message: progress,
-            }
-        })) as { valid: boolean | null; message?: string; superseded?: boolean }
+        const result = (await validateVerilog(
+            code.value,
+            (progress: string) => {
+                if (gen !== documentGeneration) return
+                validationStatus.value = {
+                    type: 'info',
+                    message: progress,
+                }
+            },
+            { consumer: 'export-validate', coalesce: false }
+        )) as { valid: boolean | null; message?: string; superseded?: boolean }
 
-        if (result?.superseded) {
+        if (gen !== documentGeneration || result?.superseded) {
             return
         }
 
@@ -169,12 +181,15 @@ async function validateVerilogCode() {
             message: result?.message || 'Syntax Valid & Synthesizable',
         }
     } catch (err: any) {
+        if (gen !== documentGeneration) return
         validationStatus.value = {
             type: 'error',
             message: err?.message || 'Syntax error detected in Verilog code',
         }
     } finally {
-        isValidating.value = false
+        if (validationId === activeValidationId) {
+            isValidating.value = false
+        }
     }
 }
 
