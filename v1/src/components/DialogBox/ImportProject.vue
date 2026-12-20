@@ -67,6 +67,7 @@
 import { generateSaveData } from '#/simulator/src/data/save'
 import { escapeHtml } from '#/simulator/src/utils'
 import load from '#/simulator/src/data/load'
+import { scopeList } from '#/simulator/src/circuit'
 import { useState } from '#/store/SimulatorStore/state'
 import { useProjectStore } from '#/store/projectStore'
 import { ref } from 'vue'
@@ -123,42 +124,82 @@ function addDropFile(e: DragEvent) {
     }
 }
 
-function ValidateData(fileData: string) {
+function setImportError(message: string) {
+    document.querySelector('.fileInput')?.classList.add('error--text')
+    errorMessage.value = message
+}
+
+function clearImportError() {
+    document.querySelector('.fileInput')?.classList.remove('error--text')
+    errorMessage.value = ''
+}
+
+function parseAndValidateData(fileData: string) {
     try {
-        const parsedFileDate = JSON.parse(fileData)
+        const parsedFileData = JSON.parse(fileData)
         if (
-            JSON.stringify(Object.keys(parsedFileDate)) !==
-            JSON.stringify(JSONSchema)
-        )
+            !parsedFileData ||
+            typeof parsedFileData !== 'object' ||
+            JSON.stringify(Object.keys(parsedFileData)) !==
+                JSON.stringify(JSONSchema)
+        ) {
             throw new Error('Invalid JSON data')
-        parsedFileDate.scopes.forEach((scope: object) => {
+        }
+        if (!Array.isArray(parsedFileData.scopes)) {
+            throw new Error('Invalid Scope data')
+        }
+        parsedFileData.scopes.forEach((scope: object) => {
+            if (!scope || typeof scope !== 'object') {
+                throw new Error('Invalid Scope data')
+            }
             const keys = Object.keys(scope) // get scope keys
             scopeSchema.forEach((key) => {
                 if (!keys.includes(key)) throw new Error('Invalid Scope data')
             })
         })
-        load(parsedFileDate)
-        return true
+        return parsedFileData
     } catch (error) {
-        document.querySelector('.fileInput')?.classList.add('error--text')
-        errorMessage.value = 'Invalid / Corrupt [ .cv ] file !'
-        return false
+        setImportError('Invalid / Corrupt [ .cv ] file !')
+        return null
     }
 }
 
 async function receivedText(fileContent: string) {
-    // receive file content
+    const parsedFileData = parseAndValidateData(fileContent)
+    if (!parsedFileData) {
+        return
+    }
+
     const backUp = JSON.parse(
         (await generateSaveData(
             escapeHtml(projectStore.getProjectName || 'untitled').trim(),
             false
         )) as any
     )
-    const valid = ValidateData(fileContent) // pass fileContent
-    if (valid) {
+    const savedHistoryByScopeId = new Map<
+        string,
+        { backups: string[]; history: string[] }
+    >()
+    for (const [id, scope] of Object.entries(scopeList)) {
+        savedHistoryByScopeId.set(id, {
+            backups: [...scope.backups],
+            history: [...scope.history],
+        })
+    }
+
+    try {
+        load(parsedFileData)
+        clearImportError()
         SimulatorState.dialogBox.import_project_dialog = false
-    } else {
+    } catch (error) {
+        setImportError('Invalid / Corrupt [ .cv ] file !')
         load(backUp)
+        for (const [id, saved] of savedHistoryByScopeId.entries()) {
+            if (scopeList[id]) {
+                scopeList[id].backups = saved.backups
+                scopeList[id].history = saved.history
+            }
+        }
     }
 }
 
