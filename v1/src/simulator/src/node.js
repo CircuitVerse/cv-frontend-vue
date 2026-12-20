@@ -85,6 +85,11 @@ export function dec2bin(dec, bitWidth = undefined) {
  * @category node
  */
 export function findNode(x) {
+    const indexMap = x.scope._nodeIndexMap
+    if (indexMap) {
+        const idx = indexMap.get(x)
+        return idx !== undefined ? idx : -1
+    }
     return x.scope.allNodes.indexOf(x)
 }
 
