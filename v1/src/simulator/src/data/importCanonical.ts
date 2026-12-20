@@ -2,6 +2,7 @@ import modules from "../modules";
 import { newCircuit, resetScopeList, switchCircuit } from "../circuit";
 import type Scope from "../circuit";
 import { SimulatorStore } from "#/store/SimulatorStore/SimulatorStore";
+import { changeClockEnable } from "../sequential";
 import {
   canonicaliseScope,
   canonicaliseProject,
@@ -574,7 +575,7 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
     circuitList.sort((a, b) => rank(a.id) - rank(b.id));
     useProjectStore().setProjectName(json.projectMetadata.name);
     simulationArea.changeClockTime(json.projectMetadata.timePeriod);
-    simulationArea.clockEnabled = json.projectMetadata.clockEnabled;
+    changeClockEnable(json.projectMetadata.clockEnabled);
 
     switchCircuit(hostCircuitId);
     updateSimulationSet(true);
