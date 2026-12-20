@@ -95,6 +95,7 @@ import {
 } from '#/simulator/src/utils'
 import { getProjectName } from '#/simulator/src/data/save'
 import { validateVerilog } from '#/simulator/src/synthesis/clientSynthesis.js'
+import { verilogLinterAsync } from '#/simulator/src/Verilog2CV'
 
 interface ValidationStatus {
     type: 'success' | 'error' | 'info'
@@ -130,6 +131,8 @@ onMounted(() => {
         extraKeys: { 'Ctrl-Space': 'autocomplete' },
         gutters: ['CodeMirror-linenumbers', 'CodeMirror-lint-markers'],
         lint: {
+            getAnnotations: verilogLinterAsync,
+            async: true,
             delay: 600,
             tooltips: true,
         },
@@ -155,7 +158,11 @@ async function validateVerilogCode() {
                 type: 'info',
                 message: progress,
             }
-        })) as { valid: boolean; message: string }
+        })) as { valid: boolean | null; message?: string; superseded?: boolean }
+
+        if (result?.superseded) {
+            return
+        }
 
         validationStatus.value = {
             type: 'success',

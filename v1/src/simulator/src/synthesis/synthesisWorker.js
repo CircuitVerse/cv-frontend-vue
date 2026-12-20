@@ -33,7 +33,7 @@ self.onmessage = async function (e) {
                 await runYosys(
                     [
                         '-p',
-                        'read_verilog -sv input.v; hierarchy -auto-top -check',
+                        'read_verilog -sv input.v; setattr -mod -unset top; hierarchy -auto-top -check',
                     ],
                     { 'input.v': code },
                     { printLine: function (msg) { stderrLines.push(String(msg)) } }
@@ -66,7 +66,7 @@ self.onmessage = async function (e) {
             var result = await runYosys(
                 [
                     '-p',
-                    'read_verilog input.v; setattr -mod -unset top; hierarchy -auto-top; proc; opt; memory -nomap; wreduce -memx; opt -full; write_json output.json',
+                    'read_verilog -sv input.v; setattr -mod -unset top; hierarchy -auto-top; proc; opt; memory -nomap; wreduce -memx; opt -full; write_json output.json',
                 ],
                 { 'input.v': code },
                 { printLine: function (msg) { stderrLines.push(String(msg)) } }

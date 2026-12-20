@@ -82,6 +82,9 @@ export async function validateCurrentVerilogCode() {
         const result = await validateVerilog(code, (progress) => {
             setVerilogOutput(progress, 'info')
         })
+        if (result?.superseded) {
+            return { valid: null, superseded: true }
+        }
         const msg = result?.message || 'Syntax Valid & Synthesizable'
         setVerilogOutput(msg, 'success')
         showMessage(msg)
@@ -406,11 +409,14 @@ export async function verilogLinter(text, options, cm) {
     }
 
     try {
-        await validateVerilog(text, null, { timeoutMs: 60000 })
+        const result = await validateVerilog(text, null, { timeoutMs: 60000 })
+        if (result?.superseded) {
+            return null
+        }
         return []
     } catch (err) {
         if (err.message && err.message.includes('already in progress')) {
-            return []
+            return null
         }
         var line = (err.line && err.line > 0) ? err.line - 1 : 0
         var lineCount = cm ? cm.lineCount() : 1
@@ -433,9 +439,11 @@ export async function verilogLinter(text, options, cm) {
     }
 }
 
-function verilogLinterAsync(text, updateLinting, options, cm) {
+export function verilogLinterAsync(text, updateLinting, options, cm) {
     verilogLinter(text, options, cm).then(function (annotations) {
-        updateLinting(cm, annotations)
+        if (annotations !== null) {
+            updateLinting(cm, annotations)
+        }
     })
 }
 
