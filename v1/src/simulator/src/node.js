@@ -84,8 +84,18 @@ export function dec2bin(dec, bitWidth = undefined) {
  * @param {Node} x - Node to be dound
  * @category node
  */
+const activeNodeIndexMaps = new WeakMap()
+
+export function setNodeIndexMap(scope, map) {
+    activeNodeIndexMaps.set(scope, map)
+}
+
+export function clearNodeIndexMap(scope) {
+    activeNodeIndexMaps.delete(scope)
+}
+
 export function findNode(x) {
-    const indexMap = x.scope._nodeIndexMap
+    const indexMap = activeNodeIndexMaps.get(x.scope)
     if (indexMap) {
         const idx = indexMap.get(x)
         return idx !== undefined ? idx : -1

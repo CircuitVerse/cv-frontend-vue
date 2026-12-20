@@ -1,5 +1,6 @@
 import { projectSavedSet } from './project'
 import { moduleList, updateOrder } from '../metadata'
+import { clearNodeIndexMap, setNodeIndexMap } from '../node'
 
 /* eslint-disable no-param-reassign */
 function extract(obj) {
@@ -40,7 +41,7 @@ export function backUp(scope = globalScope) {
 
     var data = {}
 
-    scope._nodeIndexMap = nodeIndexMap
+    setNodeIndexMap(scope, nodeIndexMap)
     try {
         // Storing layout
         data.layout = scope.layout
@@ -75,7 +76,7 @@ export function backUp(scope = globalScope) {
             data.nodes.push(idx !== undefined ? idx : -1)
         }
     } finally {
-        delete scope._nodeIndexMap
+        clearNodeIndexMap(scope)
     }
 
     // Restoring the connections
