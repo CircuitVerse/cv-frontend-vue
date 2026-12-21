@@ -130,7 +130,7 @@ export function deleteCurrentCircuit(
     )
     circuit_list.splice(index, 1)
     delete scopeList[scope.id]
-    if (scope.id == globalScope.id ?? SimulatorState.activeCircuit?.id) {
+    if (scope.id == (globalScope.id ?? SimulatorState.activeCircuit?.id)) {
         switchCircuit(Object.keys(scopeList)[0])
     }
     showMessage('Circuit was successfully closed')
