@@ -84,7 +84,7 @@ export const tour: Driver.Step[] = [
       title: "Test Bench Panel",
       description:
         "This panel helps you test your circuit correctness by observing how your circuit responds under different test cases, ensuring a thorough and effective validation process.",
-      position: "right",
+      position: "left",
       offset: 0,
     },
   },
@@ -144,14 +144,34 @@ const animatedTourDriver = new Driver({
 /**
  * Launches the interactive tutorial tour for the simulator UI.
  */
+/**
+ * Picks the side for the Test Bench popover. Prefers "left" so it does not
+ * cover the Properties panel, but falls back to "right" when the panel has
+ * been dragged so far left that the popover would go off-screen.
+ */
+function getTestBenchPopoverPosition(): "left" | "right" {
+  const panel = document.querySelector(
+    ".testbench-manual-panel",
+  ) as HTMLElement | null;
+  if (!panel) return "left";
+  const popoverWidth = 340; // approximate popover width in px
+  return panel.getBoundingClientRect().left > popoverWidth ? "left" : "right";
+}
 export function showTourGuide(): void {
   const maximizeButton = document.querySelector(".draggable-panel .maximize") as HTMLElement | null;
   if (maximizeButton) {
     maximizeButton.click();
   }
+
+  const testBenchStep = tour.find(
+    (step) => step.element === ".testbench-manual-panel",
+  );
+  if (testBenchStep?.popover) {
+    testBenchStep.popover.position = getTestBenchPopoverPosition();
+  }
+
   animatedTourDriver.defineSteps(tour);
   animatedTourDriver.start();
   localStorage.setItem("tutorials_tour_done", "true");
 }
-
 export default showTourGuide;
