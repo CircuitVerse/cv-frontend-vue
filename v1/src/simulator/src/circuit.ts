@@ -24,6 +24,7 @@ import {
   updateSubcircuitSet,
   forceResetNodesSet,
   changeLightMode,
+  resetSelectionBoxDrag,
 } from "./engine";
 import { toggleLayoutMode, layoutModeGet } from "./layoutMode";
 import { setProjectName } from "./data/save";
@@ -66,7 +67,7 @@ export function resetScopeList() {
  * Changes UI tab etc
  * Sets flags to make updates, resets most of the things
  */
-export function switchCircuit(id: string) {
+export function switchCircuit(id: string | number) {
   // TODO: fix tomorrow
   const simulatorStore = SimulatorStore();
   const { circuit_list } = toRefs(simulatorStore);
@@ -89,6 +90,7 @@ export function switchCircuit(id: string) {
   simulationArea.lastSelected = undefined;
   simulationArea.multipleObjectSelections = [];
   simulationArea.copyList = [];
+  resetSelectionBoxDrag();
   globalScope = scopeList[id];
   if (globalScope.verilogMetadata.isVerilogCircuit) {
     verilogModeSet(true);
@@ -238,6 +240,8 @@ export function newCircuit(
     scope.verilogMetadata.isMainCircuit = isVerilogMain;
   }
   globalScope = scope;
+  simulationArea.multipleObjectSelections = [];
+  resetSelectionBoxDrag();
   // $('.circuits').removeClass('current')
   circuit_list.value.forEach((circuit) => (circuit.focussed = false));
   circuit_list.value[circuit_list.value.length - 1].focussed = true;
@@ -330,7 +334,7 @@ export default class Scope {
   SubCircuit!: any[];
   Clock!: any[];
   [key: string]: any;
-  constructor(name = "localScope", id = undefined) {
+  constructor(name = "localScope", id?: string | number) {
     this.restrictedCircuitElementsUsed = [];
     this.id = id || Math.floor(Math.random() * 100000000000 + 1);
     this.CircuitElement = [];
