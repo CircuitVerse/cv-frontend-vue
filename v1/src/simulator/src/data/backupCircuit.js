@@ -33,7 +33,18 @@ export function backUp(scope = globalScope) {
     data.layout = scope.layout
 
     // Storing Verilog Properties
-    data.verilogMetadata = scope.verilogMetadata
+    const verilogMetadata = scope.verilogMetadata || {}
+    data.verilogMetadata = {
+        ...verilogMetadata,
+        subCircuitScopeIds: Array.isArray(verilogMetadata.subCircuitScopeIds)
+            ? [...verilogMetadata.subCircuitScopeIds]
+            : [],
+        ...(verilogMetadata.files !== null &&
+        typeof verilogMetadata.files === 'object' &&
+        !Array.isArray(verilogMetadata.files)
+            ? { files: { ...verilogMetadata.files } }
+            : {}),
+    }
 
     // Storing all nodes
     data.allNodes = scope.allNodes.map(extract)

@@ -110,6 +110,38 @@ function removeBugNodes(scope = globalScope) {
 }
 
 /**
+ * Restores verilogMetadata and transparently migrates legacy single-file `code`
+ * circuits to the multi-file `files` / `topLevelFile` structure.
+ * @param {Object} metadata
+ * @return {Object}
+ * @category data
+ */
+function restoreVerilogMetadata(metadata) {
+    const subCircuitScopeIds = Array.isArray(metadata.subCircuitScopeIds)
+        ? [...metadata.subCircuitScopeIds]
+        : []
+    const restored = {
+        ...metadata,
+        subCircuitScopeIds,
+    }
+
+    if (
+        metadata.files !== null &&
+        typeof metadata.files === 'object' &&
+        !Array.isArray(metadata.files)
+    ) {
+        restored.files = { ...metadata.files }
+    } else if (typeof metadata.code === 'string') {
+        restored.files = { 'main.v': metadata.code }
+        if (restored.topLevelFile === undefined) {
+            restored.topLevelFile = 'main.v'
+        }
+    }
+
+    return restored
+}
+
+/**
  * Function to load a full circuit
  * @param {Scope} scope
  * @param {Object} data
@@ -148,9 +180,9 @@ export function loadScope(scope, data) {
     })
     removeBugNodes(scope) // To be deprecated
 
-    // If Verilog Circuit Metadata exists, then restore
+    // If Verilog Circuit Metadata exists, then restore and migrate legacy format
     if (data.verilogMetadata) {
-        scope.verilogMetadata = data.verilogMetadata
+        scope.verilogMetadata = restoreVerilogMetadata(data.verilogMetadata)
     }
 
     // If Test exists, then restore
