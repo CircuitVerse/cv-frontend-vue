@@ -75,21 +75,24 @@ function commitValue(value: number) {
   localValue.value = value
   emit('update:propertyValue', value)
   emit('change', value)
-  // Dispatch a native change event so the legacy simulator listeners still fire
-  if (inputRef.value) {
-    inputRef.value.value = String(value)
-    inputRef.value.dispatchEvent(new Event('change'))
-  }
+  if (inputRef.value) inputRef.value.value = String(value)
+}
+
+// Fires one native change event; onNativeChange commits the value.
+function setInputValue(value: number) {
+  if (!inputRef.value) return
+  inputRef.value.value = String(value)
+  inputRef.value.dispatchEvent(new Event('change'))
 }
 
 function increaseValue() {
   const step = parseInt(props.stepSize, 10) || 1
-  commitValue(clamp(localValue.value + step))
+  setInputValue(clamp(localValue.value + step))
 }
 
 function decreaseValue() {
   const step = parseInt(props.stepSize, 10) || 1
-  commitValue(clamp(localValue.value - step))
+  setInputValue(clamp(localValue.value - step))
 }
 
 function onNativeChange(event: Event) {
