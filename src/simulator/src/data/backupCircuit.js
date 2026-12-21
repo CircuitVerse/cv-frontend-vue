@@ -69,6 +69,8 @@ export function backUp(scope = globalScope) {
     return data
 }
 
+export const MAX_BACKUP_HISTORY = 100
+
 export function scheduleBackup(scope = globalScope) {
     var backup = JSON.stringify(backUp(scope))
     if (
@@ -76,6 +78,9 @@ export function scheduleBackup(scope = globalScope) {
         scope.backups[scope.backups.length - 1] !== backup
     ) {
         scope.backups.push(backup)
+        if (scope.backups.length > MAX_BACKUP_HISTORY) {
+            scope.backups.splice(0, scope.backups.length - MAX_BACKUP_HISTORY)
+        }
         scope.history = []
         scope.timeStamp = new Date().getTime()
         projectSavedSet(false)
