@@ -11,10 +11,10 @@
 <script lang="ts" setup>
 import ModuleProperty from '#/components/Panels/PropertiesPanel/ModuleProperty/ModuleProperty.vue'
 import LayoutProperty from '#/components/Panels/PropertiesPanel/LayoutProperty/LayoutProperty.vue'
-import { toRaw, onMounted, onUnmounted, watch } from 'vue'
+import { toRaw, nextTick, onMounted, onUnmounted } from 'vue'
 import { showPropertiesPanel } from './PropertiesPanel';
 import { usePropertiesPanelStore } from '#/store/propertiesPanelStore';
-import { setupPanelListeners } from '#/simulator/src/ux'
+import { checkPropertiesUpdate, setupPanelListeners } from '#/simulator/src/ux'
 import { simulationArea } from '#/simulator/src/simulationArea'
 
 const propertiesPanelStore = usePropertiesPanelStore();
@@ -31,6 +31,7 @@ function rafLoop() {
 
 onMounted(() => {
     setupPanelListeners('#moduleProperty')
+    nextTick(() => checkPropertiesUpdate())
     rafId = requestAnimationFrame(rafLoop)
 })
 

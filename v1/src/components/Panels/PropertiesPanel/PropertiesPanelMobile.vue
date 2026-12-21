@@ -3,6 +3,7 @@
       v-if="!propertiesPanelStore.inLayoutMode"
       v-model="simulatorMobileStore.showPropertiesPanel"
       :persistent="false"
+      @after-enter="bindMobilePropertyHandlers"
   >
     <div id="moduleProperty-inner" class="messageBoxContent moduleProperty">
         <div id="moduleProperty-header">{{ propertiesPanelStore.panelBodyHeader }}</div>
@@ -149,7 +150,8 @@ import SubcircuitProperty from './ModuleProperty/SubcircuitProperty/SubcircuitPr
 import HelpButton from '../Shared/HelpButton.vue'
 import { showPropertiesPanel } from './PropertiesPanel'
 import { layoutFunction } from './PropertiesPanel'
-import { watch } from 'vue'
+import { checkPropertiesUpdate } from '#/simulator/src/ux'
+import { nextTick, watch } from 'vue'
 import { useLayoutStore } from '#/store/layoutStore'
 import { usePropertiesPanelStore } from '#/store/propertiesPanelStore'
 
@@ -172,8 +174,13 @@ watch(
 
 let propertiesPanelInterval: ReturnType<typeof setInterval> | null = null
 
+function bindMobilePropertyHandlers() {
+  nextTick(() => checkPropertiesUpdate())
+}
+
 onMounted(() => {
   // checks for which type of properties panel to show
+  bindMobilePropertyHandlers()
   propertiesPanelInterval = setInterval(showPropertiesPanel, 100)
 })
 

@@ -7,6 +7,7 @@ export const usePropertiesPanelStore = defineStore("propertiesPanelStore", () =>
   const lightMode = ref(false);
   const panelBodyHeader = ref("PROJECT PROPERTIES");
   const propertiesPanelObj = ref(undefined);
+  const activeCircuitId = ref<string | number | undefined>(undefined);
   const panelType = ref(1); // default is panel type 2 (project properties)
 
   // Layout
@@ -19,6 +20,7 @@ export const usePropertiesPanelStore = defineStore("propertiesPanelStore", () =>
     lightMode,
     panelBodyHeader,
     propertiesPanelObj,
+    activeCircuitId,
     panelType,
     titleEnable,
     layoutDialogRef,
