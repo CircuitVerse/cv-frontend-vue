@@ -39,6 +39,7 @@ class MockWorker {
 
 describe('synthesizeVerilog timeout guard', () => {
     let synthesizeVerilog
+    let validateVerilog
     let mockWorkerInstance
 
     beforeEach(async () => {
@@ -56,6 +57,7 @@ describe('synthesizeVerilog timeout guard', () => {
 
         const mod = await import('../src/synthesis/clientSynthesis.js')
         synthesizeVerilog = mod.synthesizeVerilog
+        validateVerilog = mod.validateVerilog
     })
 
     afterEach(() => {
@@ -207,6 +209,7 @@ describe('synthesizeVerilog timeout guard', () => {
 
 describe('Worker lifecycle: recycle after N runs', () => {
     let synthesizeVerilog
+    let validateVerilog
     let mockWorkerInstance
     let allWorkers
 
@@ -226,6 +229,7 @@ describe('Worker lifecycle: recycle after N runs', () => {
 
         const mod = await import('../src/synthesis/clientSynthesis.js')
         synthesizeVerilog = mod.synthesizeVerilog
+        validateVerilog = mod.validateVerilog
     })
 
     afterEach(() => {
@@ -295,5 +299,181 @@ describe('Worker lifecycle: recycle after N runs', () => {
         await runOneSynthesis()
         expect(mockWorkerInstance).toBe(firstWorker)
         expect(firstWorker.terminate).not.toHaveBeenCalled()
+    })
+
+    //  validateVerilog (linting) tests
+
+    test('validateVerilog posts lint message and resolves on success', async () => {
+        const promise = validateVerilog('module m; endmodule')
+
+        expect(mockWorkerInstance).not.toBeNull()
+        expect(mockWorkerInstance.postMessage).toHaveBeenCalledWith({
+            type: 'lint',
+            code: 'module m; endmodule',
+            id: expect.any(Number),
+        })
+
+        const sentId = mockWorkerInstance.postMessage.mock.calls[0][0].id
+        mockWorkerInstance._postBack({
+            type: 'result',
+            data: { valid: true, message: 'Syntax Valid & Synthesizable' },
+            id: sentId,
+        })
+
+        const result = await promise
+        expect(result).toEqual({ valid: true, message: 'Syntax Valid & Synthesizable' })
+    })
+
+    test('validateVerilog rejects immediately on empty code', async () => {
+        await expect(validateVerilog('')).rejects.toThrow('Verilog code cannot be empty')
+        await expect(validateVerilog('   \n  ')).rejects.toThrow('Verilog code cannot be empty')
+        expect(mockWorkerInstance).toBeNull()
+    })
+
+    test('validateVerilog rejects on validation syntax error from worker', async () => {
+        const promise = validateVerilog('module m broken')
+
+        const sentId = mockWorkerInstance.postMessage.mock.calls[0][0].id
+        mockWorkerInstance._postBack({
+            type: 'error',
+            message: "Syntax error on line 1: unexpected 'broken'",
+            id: sentId,
+        })
+
+        await expect(promise).rejects.toThrow("Syntax error on line 1: unexpected 'broken'")
+    })
+
+    test('resolves superseded lint tasks with { valid: null, superseded: true }', async () => {
+        const firstLint = validateVerilog('module a; endmodule')
+        const secondLint = validateVerilog('module b; endmodule')
+        const thirdLint = validateVerilog('module c; endmodule')
+
+        await expect(secondLint).resolves.toEqual({ valid: null, superseded: true })
+
+        const firstId = mockWorkerInstance.postMessage.mock.calls[0][0].id
+        mockWorkerInstance._postBack({
+            type: 'result',
+            data: { valid: true, message: 'Syntax Valid & Synthesizable' },
+            id: firstId,
+        })
+        await expect(firstLint).resolves.toEqual({ valid: true, message: 'Syntax Valid & Synthesizable' })
+
+        const thirdId = mockWorkerInstance.postMessage.mock.calls[1][0].id
+        mockWorkerInstance._postBack({
+            type: 'result',
+            data: { valid: true, message: 'Syntax Valid & Synthesizable' },
+            id: thirdId,
+        })
+        await expect(thirdLint).resolves.toEqual({ valid: true, message: 'Syntax Valid & Synthesizable' })
+    })
+
+    test('queues synthesizeVerilog when a lint task is in progress and prioritizes it', async () => {
+        const lintPromise = validateVerilog('module a; endmodule')
+        const synthPromise = synthesizeVerilog('module s; endmodule')
+
+        const lintId = mockWorkerInstance.postMessage.mock.calls[0][0].id
+        mockWorkerInstance._postBack({
+            type: 'result',
+            data: { valid: true, message: 'Syntax Valid & Synthesizable' },
+            id: lintId,
+        })
+        await expect(lintPromise).resolves.toEqual({ valid: true, message: 'Syntax Valid & Synthesizable' })
+
+        expect(mockWorkerInstance.postMessage).toHaveBeenCalledTimes(2)
+        expect(mockWorkerInstance.postMessage.mock.calls[1][0].type).toBe('synthesize')
+
+        const synthId = mockWorkerInstance.postMessage.mock.calls[1][0].id
+        mockWorkerInstance._postBack({ type: 'result', data: { devices: {} }, id: synthId })
+        await expect(synthPromise).resolves.toEqual({ devices: {} })
+    })
+
+    test('recycles worker before dispatching pending lint task at threshold', async () => {
+        for (var i = 0; i < 49; i++) {
+            await runOneSynthesis()
+        }
+        var oldWorker = mockWorkerInstance
+        const lint50 = validateVerilog('module a; endmodule')
+        const lint51 = validateVerilog('module b; endmodule')
+
+        const id50 = oldWorker.postMessage.mock.calls.at(-1)[0].id
+        oldWorker._postBack({
+            type: 'result',
+            data: { valid: true, message: 'Syntax Valid & Synthesizable' },
+            id: id50,
+        })
+        await lint50
+
+        expect(oldWorker.terminate).toHaveBeenCalledTimes(1)
+        expect(mockWorkerInstance).not.toBe(oldWorker)
+        expect(mockWorkerInstance.postMessage).toHaveBeenCalledWith({
+            type: 'lint',
+            code: 'module b; endmodule',
+            id: expect.any(Number),
+        })
+
+        const id51 = mockWorkerInstance.postMessage.mock.calls[0][0].id
+        mockWorkerInstance._postBack({
+            type: 'result',
+            data: { valid: true, message: 'Syntax Valid & Synthesizable' },
+            id: id51,
+        })
+        await expect(lint51).resolves.toEqual({ valid: true, message: 'Syntax Valid & Synthesizable' })
+    })
+
+    test('disposes timed-out worker before dispatching queued synthesis on a fresh worker', async () => {
+        const stalledLint = validateVerilog('module slow; endmodule', null, { timeoutMs: 100 })
+        const firstWorker = mockWorkerInstance
+        const queuedSynth = synthesizeVerilog('module fast; endmodule', null, { timeoutMs: 5000 })
+
+        vi.advanceTimersByTime(150)
+        await expect(stalledLint).rejects.toThrow('Verilog validation timed out')
+
+        expect(firstWorker.terminate).toHaveBeenCalledTimes(1)
+        expect(mockWorkerInstance).not.toBe(firstWorker)
+        expect(mockWorkerInstance.postMessage).toHaveBeenCalledWith({
+            type: 'synthesize',
+            code: 'module fast; endmodule',
+            id: expect.any(Number),
+        })
+
+        const synthId = mockWorkerInstance.postMessage.mock.calls[0][0].id
+        mockWorkerInstance._postBack({ type: 'result', data: { devices: {} }, id: synthId })
+        await expect(queuedSynth).resolves.toEqual({ devices: {} })
+    })
+
+    test('coalesces lint requests only within the same consumer and preserves explicit validation', async () => {
+        const activeLint = validateVerilog('module a; endmodule', null, { consumer: 'editor-lint' })
+        const queuedEditorLint = validateVerilog('module b; endmodule', null, { consumer: 'editor-lint' })
+        const explicitValidate = validateVerilog('module c; endmodule', null, {
+            consumer: 'export-validate',
+            coalesce: false,
+        })
+        const newerEditorLint = validateVerilog('module d; endmodule', null, { consumer: 'editor-lint' })
+
+        await expect(queuedEditorLint).resolves.toEqual({ valid: null, superseded: true })
+
+        const id1 = mockWorkerInstance.postMessage.mock.calls[0][0].id
+        mockWorkerInstance._postBack({
+            type: 'result',
+            data: { valid: true, message: 'ok-a' },
+            id: id1,
+        })
+        await expect(activeLint).resolves.toEqual({ valid: true, message: 'ok-a' })
+
+        const id2 = mockWorkerInstance.postMessage.mock.calls[1][0].id
+        mockWorkerInstance._postBack({
+            type: 'result',
+            data: { valid: true, message: 'ok-c' },
+            id: id2,
+        })
+        await expect(explicitValidate).resolves.toEqual({ valid: true, message: 'ok-c' })
+
+        const id3 = mockWorkerInstance.postMessage.mock.calls[2][0].id
+        mockWorkerInstance._postBack({
+            type: 'result',
+            data: { valid: true, message: 'ok-d' },
+            id: id3,
+        })
+        await expect(newerEditorLint).resolves.toEqual({ valid: true, message: 'ok-d' })
     })
 })
