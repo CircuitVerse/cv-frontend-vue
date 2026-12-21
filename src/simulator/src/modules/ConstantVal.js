@@ -153,6 +153,7 @@ export default class ConstantVal extends CircuitElement {
      */
     newDirection(dir) {
         if (dir === this.direction) return
+        const useDefaultLabelDir = this.labelDirection === oppositeDirection[this.direction]
         this.direction = dir
         this.output1.refresh()
         if (dir === 'RIGHT' || dir === 'LEFT') {
@@ -164,7 +165,9 @@ export default class ConstantVal extends CircuitElement {
         }
 
         this.output1.refresh()
-        this.labelDirection = oppositeDirection[this.direction]
+        if (useDefaultLabelDir) {
+            this.labelDirection = oppositeDirection[this.direction]
+        }
     }
 
     generateVerilog() {
