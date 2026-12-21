@@ -6,7 +6,7 @@ import decoderCircuitData from './circuits/Decoders-plexers-circuitdata.json';
 import { backUp, checkIfBackup, scheduleBackup } from '../src/data/backupCircuit';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
-import Scope, { scopeList } from '../src/circuit';
+import Scope, { newCircuit, scopeList, switchCircuit } from '../src/circuit';
 import { canonicaliseProject, canonicaliseScope } from '../src/data/canonical';
 import { importCanonical } from '../src/data/importCanonical';
 import { validateCanonicalJson } from '../src/data/validate';
@@ -624,6 +624,36 @@ describe('data dir working', () => {
                 topLevelFile: 'extra.v',
                 subCircuitScopeIds: [],
             });
+        });
+
+        test('preserves redo history after undoing a newly created circuit and switching tabs', () => {
+            load(gatesCircuitData);
+            const existingTabId = String(globalScope.id);
+            const newScope = newCircuit('NewTabCircuit', '601');
+            expect(newScope).toBeDefined();
+
+            // First backup on a newly created circuit (before any load/migration)
+            scheduleBackup(globalScope);
+            expect(globalScope.backups).toHaveLength(1);
+
+            // Make a non-Verilog edit and record a second backup
+            globalScope.layout.width = 220;
+            scheduleBackup(globalScope);
+            expect(globalScope.backups).toHaveLength(2);
+
+            // Undo restores the initial snapshot; redo history must survive a tab switch
+            undo();
+            expect(globalScope.backups).toHaveLength(1);
+            expect(globalScope.history).toHaveLength(1);
+
+            switchCircuit(existingTabId);
+            switchCircuit('601');
+
+            expect(globalScope.backups).toHaveLength(1);
+            expect(globalScope.history).toHaveLength(1);
+
+            redo();
+            expect(globalScope.layout.width).toBe(220);
         });
     });
 });

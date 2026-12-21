@@ -20,6 +20,41 @@ export function checkIfBackup(scope) {
     return false
 }
 
+/**
+ * Normalizes verilogMetadata into a cloned object and migrates legacy
+ * single-file `code` entries to `{ files: { 'main.v': code }, topLevelFile: 'main.v' }`.
+ * Shared between backup creation and scope loading so snapshots match restored state.
+ * @param {Object} metadata
+ * @return {Object}
+ * @category data
+ */
+export function normalizeVerilogMetadata(metadata = {}) {
+    const safeMetadata =
+        metadata && typeof metadata === 'object' ? metadata : {}
+    const subCircuitScopeIds = Array.isArray(safeMetadata.subCircuitScopeIds)
+        ? [...safeMetadata.subCircuitScopeIds]
+        : []
+    const normalized = {
+        ...safeMetadata,
+        subCircuitScopeIds,
+    }
+
+    if (
+        safeMetadata.files !== null &&
+        typeof safeMetadata.files === 'object' &&
+        !Array.isArray(safeMetadata.files)
+    ) {
+        normalized.files = { ...safeMetadata.files }
+    } else if (typeof safeMetadata.code === 'string') {
+        normalized.files = { 'main.v': safeMetadata.code }
+        if (normalized.topLevelFile === undefined) {
+            normalized.topLevelFile = 'main.v'
+        }
+    }
+
+    return normalized
+}
+
 export function backUp(scope = globalScope) {
     // Disconnection of subcircuits are needed because these are the connections between nodes
     // in current scope and those in the subcircuit's scope
@@ -33,18 +68,7 @@ export function backUp(scope = globalScope) {
     data.layout = scope.layout
 
     // Storing Verilog Properties
-    const verilogMetadata = scope.verilogMetadata || {}
-    data.verilogMetadata = {
-        ...verilogMetadata,
-        subCircuitScopeIds: Array.isArray(verilogMetadata.subCircuitScopeIds)
-            ? [...verilogMetadata.subCircuitScopeIds]
-            : [],
-        ...(verilogMetadata.files !== null &&
-        typeof verilogMetadata.files === 'object' &&
-        !Array.isArray(verilogMetadata.files)
-            ? { files: { ...verilogMetadata.files } }
-            : {}),
-    }
+    data.verilogMetadata = normalizeVerilogMetadata(scope.verilogMetadata)
 
     // Storing all nodes
     data.allNodes = scope.allNodes.map(extract)
