@@ -34,11 +34,11 @@
                                 name="subCircuitId"
                                 :value="scopeId"
                             />
-                            {{ getName(value) }}
+                            {{ value.name }}
                             <span></span>
                         </label>
                     </template>
-                    <p v-if="flag == true">
+                    <p v-if="flag">
                         Looks like there are no other circuits which doesn't
                         have this circuit as a dependency. Create a new one!
                     </p>
@@ -46,7 +46,7 @@
             </v-card-text>
             <v-card-actions>
                 <v-btn
-                    v-if="flag == false"
+                    v-if="!flag"
                     class="messageBtn"
                     block
                     @click="insertSubcircuit()"
@@ -62,8 +62,9 @@
 </template>
 
 <script lang="ts" setup>
-import { onMounted, onUpdated, ref } from '@vue/runtime-core'
+import { onMounted, ref, watch } from '@vue/runtime-core'
 import { useState } from '#/store/SimulatorStore/state'
+import type Scope from '#/simulator/src/circuit'
 import { createNewCircuitScope, scopeList } from '#/simulator/src/circuit'
 import SubCircuit from '#/simulator/src/subcircuit'
 import { simulationArea } from '#/simulator/src/simulationArea'
@@ -72,6 +73,19 @@ const flag = ref(true)
 onMounted(() => {
     SimulatorState.dialogBox.insertsubcircuit_dialog = false
 })
+
+watch(
+    () => SimulatorState.dialogBox.insertsubcircuit_dialog,
+    (isOpen) => {
+        if (isOpen) updateFlag()
+    }
+)
+
+function updateFlag() {
+    flag.value = !Object.values(scopeList).some((value) =>
+        availableSubCircuits(value)
+    )
+}
 
 function insertSubcircuit() {
     const checkedSubCircuit = document.querySelector(
@@ -84,16 +98,10 @@ function insertSubcircuit() {
         globalScope,
         checkedSubCircuit?.value
     )
-    flag.value = true
     SimulatorState.dialogBox.insertsubcircuit_dialog = false
 }
 
-function getName(x) {
-    flag.value = false
-    return x.name
-}
-
-function availableSubCircuits(value) {
+function availableSubCircuits(value: Scope) {
     return (
         !value.checkDependency(globalScope.id) &&
         value.isVisible() &&
