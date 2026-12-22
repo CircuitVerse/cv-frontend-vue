@@ -54,14 +54,16 @@ const simulationArea: SimulationArea = {
     this.mouseDown = false;
   },
   changeClockTime(t: number) {
-    if (t < 50) {
+    // Callers may pass raw strings (prompt, input fields, saved files)
+    const time = Number(t);
+    if (!Number.isFinite(time) || time < 50) {
       return;
     }
     if (simulationArea.ClockInterval != null) {
       clearInterval(simulationArea.ClockInterval);
     }
-    simulationArea.timePeriod = t;
-    simulationArea.ClockInterval = setInterval(clockTick, t);
+    simulationArea.timePeriod = time;
+    simulationArea.ClockInterval = setInterval(clockTick, time);
   },
   clear() {
     if (!this.context) {
