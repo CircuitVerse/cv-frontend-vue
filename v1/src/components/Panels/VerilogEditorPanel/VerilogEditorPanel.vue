@@ -1,5 +1,6 @@
 <template>
-    <div class="verilog-editor-container">
+    <div>
+        <div class="verilog-editor-container">
         <div id="code-window" class="code-window">
             <textarea id="codeTextArea"></textarea>
         </div>
@@ -72,7 +73,8 @@
             </div>
         </div>
     </div>
-    <VerilogTerminal />
+        <VerilogTerminal />
+    </div>
 </template>
 
 <script lang="ts" setup>
