@@ -150,7 +150,35 @@ export function loadScope(scope, data) {
 
     // If Verilog Circuit Metadata exists, then restore
     if (data.verilogMetadata) {
-        scope.verilogMetadata = data.verilogMetadata
+        const {
+            files,
+            topLevelFile,
+            subCircuitScopeIds = [],
+            ...verilogRest
+        } = data.verilogMetadata
+        const hasFiles =
+            files !== null && typeof files === 'object' && !Array.isArray(files)
+        if (hasFiles) {
+            scope.verilogMetadata = {
+                ...verilogRest,
+                subCircuitScopeIds: [...subCircuitScopeIds],
+                files: { ...files },
+                ...(topLevelFile !== undefined ? { topLevelFile } : {}),
+            }
+        } else if (typeof verilogRest.code === 'string') {
+            scope.verilogMetadata = {
+                ...verilogRest,
+                subCircuitScopeIds: [...subCircuitScopeIds],
+                files: { 'main.v': verilogRest.code },
+                topLevelFile: topLevelFile ?? 'main.v',
+            }
+        } else {
+            scope.verilogMetadata = {
+                ...verilogRest,
+                subCircuitScopeIds: [...subCircuitScopeIds],
+                ...(topLevelFile !== undefined ? { topLevelFile } : {}),
+            }
+        }
     }
 
     // If Test exists, then restore

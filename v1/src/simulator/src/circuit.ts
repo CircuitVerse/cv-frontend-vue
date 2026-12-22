@@ -307,6 +307,8 @@ export default class Scope {
     isMainCircuit: boolean;
     code: string;
     subCircuitScopeIds: string[];
+    files?: Record<string, string>;
+    topLevelFile?: string;
   };
   ox: number;
   oy: number;

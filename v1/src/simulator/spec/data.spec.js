@@ -3,7 +3,12 @@ import { setup } from '../src/setup';
 import load from '../src/data/load';
 import gatesCircuitData from './circuits/gates-circuitdata.json';
 import decoderCircuitData from './circuits/Decoders-plexers-circuitdata.json';
-import { checkIfBackup, scheduleBackup } from '../src/data/backupCircuit';
+import { backUp, checkIfBackup, scheduleBackup } from '../src/data/backupCircuit';
+import { canonicaliseProject } from '../src/data/canonical';
+import { importCanonical } from '../src/data/importCanonical';
+import { validateCanonicalJson } from '../src/data/validate';
+import { verilogModeSet } from '../src/Verilog2CV';
+import { useSimulatorMobileStore } from '#/store/simulatorMobileStore';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
 import { scopeList } from '../src/circuit';
@@ -291,5 +296,131 @@ describe('data dir working', () => {
             document.querySelectorAll('input[name="imgType"]')
         ).map((input) => input.value);
         expect(formats).toEqual(['png', 'jpeg', 'webp', 'svg']);
+    });
+
+    test('load migrates legacy single-file verilogMetadata to multi-file format', async () => {
+        const simulatorMobileStore = useSimulatorMobileStore();
+        const legacyData = JSON.parse(JSON.stringify(gatesCircuitData));
+        legacyData.scopes[0].verilogMetadata = {
+            isVerilogCircuit: true,
+            isMainCircuit: true,
+            code: 'module main(input a, output b); assign b = a; endmodule',
+            subCircuitScopeIds: [],
+        };
+
+        try {
+            load(legacyData);
+
+            expect(globalScope.verilogMetadata).toEqual({
+                isVerilogCircuit: true,
+                isMainCircuit: true,
+                code: 'module main(input a, output b); assign b = a; endmodule',
+                subCircuitScopeIds: [],
+                files: {
+                    'main.v': 'module main(input a, output b); assign b = a; endmodule',
+                },
+                topLevelFile: 'main.v',
+            });
+            expect(legacyData.scopes[0].verilogMetadata.files).toBeUndefined();
+        } finally {
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+        }
+    });
+
+    test('load and backUp preserve and clone multi-file verilogMetadata', async () => {
+        const simulatorMobileStore = useSimulatorMobileStore();
+        const multiFileData = JSON.parse(JSON.stringify(gatesCircuitData));
+        const originalFiles = {
+            'top.v': '`include "alu.v"\nmodule top; endmodule',
+            'alu.v': 'module alu; endmodule',
+        };
+        multiFileData.scopes[0].verilogMetadata = {
+            isVerilogCircuit: true,
+            isMainCircuit: true,
+            code: originalFiles['top.v'],
+            subCircuitScopeIds: [],
+            files: originalFiles,
+            topLevelFile: 'top.v',
+        };
+
+        try {
+            load(multiFileData);
+
+            expect(globalScope.verilogMetadata.files).toEqual(originalFiles);
+            expect(globalScope.verilogMetadata.topLevelFile).toBe('top.v');
+            expect(globalScope.verilogMetadata.files).not.toBe(originalFiles);
+
+            const backup = backUp(globalScope);
+            expect(backup.verilogMetadata.files).toEqual(originalFiles);
+            expect(backup.verilogMetadata.topLevelFile).toBe('top.v');
+            expect(backup.verilogMetadata.files).not.toBe(globalScope.verilogMetadata.files);
+
+            globalScope.verilogMetadata.files['top.v'] = 'modified';
+            expect(backup.verilogMetadata.files['top.v']).toBe(originalFiles['top.v']);
+        } finally {
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+        }
+    });
+
+    test('canonical export and import round-trip multi-file verilogMetadata', async () => {
+        const simulatorMobileStore = useSimulatorMobileStore();
+        const multiFileData = JSON.parse(JSON.stringify(gatesCircuitData));
+        const files = {
+            'top.v': 'module top; endmodule',
+            'sub.v': 'module sub; endmodule',
+        };
+        multiFileData.scopes[0].verilogMetadata = {
+            isVerilogCircuit: true,
+            isMainCircuit: true,
+            code: files['top.v'],
+            subCircuitScopeIds: [],
+            files,
+            topLevelFile: 'top.v',
+        };
+
+        try {
+            load(multiFileData);
+            // Keep TimingDiagramPanel (#plot) mounted before async canonical imports call plotArea.reset()
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+
+            const canonicalProject = await canonicaliseProject(globalScope);
+            const scopeId = String(globalScope.id);
+            const canonicalScope = canonicalProject.circuits[scopeId];
+            expect(canonicalScope.verilogMetadata.files).toEqual(files);
+            expect(canonicalScope.verilogMetadata.topLevelFile).toBe('top.v');
+            expect(canonicalScope.verilogMetadata.files).not.toBe(globalScope.verilogMetadata.files);
+
+            const validation = validateCanonicalJson(canonicalProject);
+            expect(validation.valid).toBe(true);
+
+            const imported = await importCanonical(canonicalProject);
+            expect(imported.success).toBe(true);
+            expect(globalScope.verilogMetadata.files).toEqual(files);
+            expect(globalScope.verilogMetadata.topLevelFile).toBe('top.v');
+            expect(globalScope.verilogMetadata.files).not.toBe(canonicalScope.verilogMetadata.files);
+
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+
+            // Verify legacy canonical JSON without files/topLevelFile still validates and imports
+            const legacyCanonicalProject = JSON.parse(JSON.stringify(canonicalProject));
+            delete legacyCanonicalProject.circuits[scopeId].verilogMetadata.files;
+            delete legacyCanonicalProject.circuits[scopeId].verilogMetadata.topLevelFile;
+            expect(validateCanonicalJson(legacyCanonicalProject).valid).toBe(true);
+            expect((await importCanonical(legacyCanonicalProject)).success).toBe(true);
+            expect(globalScope.verilogMetadata.files).toBeUndefined();
+            expect(globalScope.verilogMetadata.topLevelFile).toBeUndefined();
+        } finally {
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+        }
     });
 });
