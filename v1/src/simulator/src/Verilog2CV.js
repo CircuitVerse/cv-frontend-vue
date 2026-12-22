@@ -1,8 +1,11 @@
-import {
+import Scope, {
     createNewCircuitScope,
+    newCircuit,
+    scopeList,
     switchCircuit,
     changeCircuitName,
 } from './circuit'
+import { SimulatorStore } from '#/store/SimulatorStore/SimulatorStore'
 import { synthesizeVerilog } from './synthesis/clientSynthesis.js'
 import { computeLayout, computePortLayout } from './synthesis/circuitLayout.js';
 import { isTauri } from '@tauri-apps/api/core'
@@ -32,15 +35,17 @@ import 'codemirror/addon/edit/closebrackets.js'
 import 'codemirror/addon/hint/anyword-hint.js'
 import 'codemirror/addon/hint/show-hint.js'
 import 'codemirror/addon/display/autorefresh.js'
-import { showError, showMessage } from './utils'
+import { showError, showMessage, stripTags } from './utils'
 import { showProperties } from './ux'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { useSynthesisStore } from '#/store/synthesisStore'
 import { useVerilogStore } from '#/store/verilogStore'
+import { confirmMultiOption } from '#/utils/confirm'
 import { toRefs } from 'vue'
 
 var editor
 var verilogMode = false
+const latestSynthesisRequestByScopeId = new Map()
 
 export async function createVerilogCircuit() {
     const returned = await createNewCircuitScope(
@@ -62,10 +67,60 @@ export async function createVerilogCircuit() {
     }
 }
 
-export function saveVerilogCode() {
+function isPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function getConflictTargetFile(verilogMetadata) {
+    if (!isPlainObject(verilogMetadata.files)) return null
+    const targetFile = verilogMetadata.topLevelFile || 'main.v'
+    if (
+        Object.prototype.hasOwnProperty.call(verilogMetadata.files, targetFile) &&
+        verilogMetadata.files[targetFile] !== verilogMetadata.code
+    ) {
+        return targetFile
+    }
+    return null
+}
+
+function setVerilogMetadataCode(verilogMetadata, code, { syncFile = true } = {}) {
+    verilogMetadata.code = code
+    if (syncFile && isPlainObject(verilogMetadata.files)) {
+        const targetFile = verilogMetadata.topLevelFile || 'main.v'
+        verilogMetadata.files[targetFile] = code
+    }
+}
+
+export async function saveVerilogCode() {
     var code = editor.getValue()
-    globalScope.verilogMetadata.code = code
-    generateVerilogCircuit(code)
+    const scope = globalScope
+    const metadata = scope.verilogMetadata
+    const conflictFile = getConflictTargetFile(metadata)
+    if (conflictFile !== null) {
+        const message = `Conflict detected between saved code and files["${conflictFile}"]. Choose which version to keep.`
+        setVerilogOutput(message, 'error')
+        const choice = await confirmMultiOption(message, [
+            'Keep Editor',
+            'Keep File',
+            'Cancel',
+        ])
+        if (scope.verilogMetadata !== metadata) return
+        if (choice === 'Keep File') {
+            if (!isPlainObject(metadata.files)) return
+            const targetFile = metadata.topLevelFile || 'main.v'
+            if (!Object.prototype.hasOwnProperty.call(metadata.files, targetFile)) return
+            const fileCode = metadata.files[targetFile]
+            metadata.code = fileCode
+            if (globalScope === scope) editor.setValue(fileCode)
+            generateVerilogCircuit(fileCode, scope)
+            return
+        }
+        if (choice !== 'Keep Editor') {
+            return
+        }
+    }
+    setVerilogMetadataCode(metadata, code)
+    generateVerilogCircuit(code, scope)
 }
 
 export function applyVerilogTheme(theme) {
@@ -203,80 +258,115 @@ function applyVerilogPortLayout(scope) {
     }
 }
 
+function createBackgroundVerilogScope(name) {
+    const cleanName = stripTags(name || 'Untitled-Circuit')
+    if (!cleanName) return undefined
+    const scope = new Scope(cleanName)
+    scope.verilogMetadata.isVerilogCircuit = true
+    scope.verilogMetadata.isMainCircuit = false
+    scopeList[scope.id] = scope
+    SimulatorStore().circuit_list.push({
+        id: scope.id,
+        name: scope.name,
+        isVerilog: false,
+        focussed: false,
+    })
+    return scope
+}
+
 export function YosysJSON2CV(
     JSON,
     parentScope = globalScope,
     name = 'verilogCircuit',
     subCircuitScope = {},
-    root = false
+    root = false,
+    background = false
 ) {
+    const prevGlobalScope = globalScope
+    const runInBackground = background || (root && prevGlobalScope !== parentScope)
+
     var parentID = parentScope.id
     var subScope
     if (root) {
         subScope = parentScope
+    } else if (runInBackground) {
+        subScope = createBackgroundVerilogScope(name)
     } else {
         subScope = newCircuit(name, undefined, true, false)
     }
     var circuitDevices = {}
 
-    for (var subCircuitName in JSON.subcircuits) {
-        var scope = YosysJSON2CV(
-            JSON.subcircuits[subCircuitName],
-            subScope,
-            subCircuitName,
-            subCircuitScope
-        )
-        subCircuitScope[subCircuitName] = scope.id
-    }
+    try {
+        for (var subCircuitName in JSON.subcircuits) {
+            var nestedScope = YosysJSON2CV(
+                JSON.subcircuits[subCircuitName],
+                subScope,
+                subCircuitName,
+                subCircuitScope,
+                false,
+                runInBackground
+            )
+            subCircuitScope[subCircuitName] = nestedScope.id
+        }
 
-    for (var device in JSON.devices) {
-        var deviceType = JSON.devices[device].type
-        if (deviceType == 'Subcircuit') {
-            var subCircuitName = JSON.devices[device].celltype
-            circuitDevices[device] = new verilogSubCircuit(
-                new SubCircuit(
-                    500,
-                    500,
-                    undefined,
-                    subCircuitScope[subCircuitName]
+        // VerilogClasses.js constructors default to globalScope, so bind it
+        // to subScope while instantiating this scope's devices and layout.
+        globalScope = subScope
+
+        for (var device in JSON.devices) {
+            var deviceType = JSON.devices[device].type
+            if (deviceType == 'Subcircuit') {
+                var subCircuitCellName = JSON.devices[device].celltype
+                circuitDevices[device] = new verilogSubCircuit(
+                    new SubCircuit(
+                        500,
+                        500,
+                        undefined,
+                        subCircuitScope[subCircuitCellName]
+                    )
                 )
-            )
+            } else {
+                circuitDevices[device] = new yosysTypeMap[deviceType](
+                    JSON.devices[device]
+                )
+            }
+        }
+
+        applyVerilogPortLayout(subScope);
+
+        // Auto-layout: compute non-overlapping positions
+        var layoutPositions = computeLayout(JSON)
+        for (var deviceId in circuitDevices) {
+            var pos = layoutPositions[deviceId]
+            if (pos && circuitDevices[deviceId].element) {
+                circuitDevices[deviceId].element.x = pos.x
+                circuitDevices[deviceId].element.y = pos.y
+            }
+        }
+
+        for (var connection in JSON.connectors) {
+            var fromId = JSON.connectors[connection]['from']['id']
+            var fromPort = JSON.connectors[connection]['from']['port']
+            var toId = JSON.connectors[connection]['to']['id']
+            var toPort = JSON.connectors[connection]['to']['port']
+
+            var fromObj = circuitDevices[fromId]
+            var toObj = circuitDevices[toId]
+
+            var fromPortNode = fromObj.getPort(fromPort)
+            var toPortNode = toObj.getPort(toPort)
+
+            fromPortNode.connect(toPortNode)
+        }
+    } finally {
+        if (!root && !runInBackground) {
+            switchCircuit(parentID)
         } else {
-            circuitDevices[device] = new yosysTypeMap[deviceType](
-                JSON.devices[device]
-            )
+            globalScope = prevGlobalScope
         }
-    }
-
-    applyVerilogPortLayout(subScope);
-
-    // Auto-layout: compute non-overlapping positions
-    var layoutPositions = computeLayout(JSON)
-    for (var deviceId in circuitDevices) {
-        var pos = layoutPositions[deviceId]
-        if (pos && circuitDevices[deviceId].element) {
-            circuitDevices[deviceId].element.x = pos.x
-            circuitDevices[deviceId].element.y = pos.y
-        }
-    }
-
-    for (var connection in JSON.connectors) {
-        var fromId = JSON.connectors[connection]['from']['id']
-        var fromPort = JSON.connectors[connection]['from']['port']
-        var toId = JSON.connectors[connection]['to']['id']
-        var toPort = JSON.connectors[connection]['to']['port']
-
-        var fromObj = circuitDevices[fromId]
-        var toObj = circuitDevices[toId]
-
-        var fromPortNode = fromObj.getPort(fromPort)
-        var toPortNode = toObj.getPort(toPort)
-
-        fromPortNode.connect(toPortNode)
     }
 
     if (!root) {
-        switchCircuit(parentID)
         return subScope
     }
 }
@@ -302,6 +392,12 @@ export default function generateVerilogCircuit(
     verilogCode,
     scope = globalScope
 ) {
+    const scopeId = String(scope.id)
+    const requestId = (latestSynthesisRequestByScopeId.get(scopeId) ?? 0) + 1
+    latestSynthesisRequestByScopeId.set(scopeId, requestId)
+    const isStaleRequest = () =>
+        latestSynthesisRequestByScopeId.get(scopeId) !== requestId
+
     clearVerilogOutput()
     const isDesktop = isTauri()
 
@@ -313,30 +409,43 @@ export default function generateVerilogCircuit(
 
     var synthesisPromise = isDesktop
         ? synthesizeVerilog(verilogCode, (progress) => {
-            setVerilogOutput(progress, 'info')
+            if (!isStaleRequest()) setVerilogOutput(progress, 'info')
         })
         : serverSynthesis(verilogCode)
 
     synthesisPromise
         .then((circuitData) => {
-            scope.initialize()
-            for (var id in scope.verilogMetadata.subCircuitScopeIds)
+            if (isStaleRequest()) return
+            const targetScope = scopeList[scopeId]
+            if (!targetScope) return
+            targetScope.initialize()
+            for (var id in targetScope.verilogMetadata.subCircuitScopeIds)
                 delete scopeList[id]
-            scope.verilogMetadata.subCircuitScopeIds = []
-            scope.verilogMetadata.code = verilogCode
+            targetScope.verilogMetadata.subCircuitScopeIds = []
+            const conflictFile = getConflictTargetFile(targetScope.verilogMetadata)
+            setVerilogMetadataCode(targetScope.verilogMetadata, verilogCode, {
+                syncFile: conflictFile === null,
+            })
+            if (conflictFile !== null) {
+                setVerilogOutput(
+                    `Conflict detected between saved code and files["${conflictFile}"]; kept existing file entry unchanged.`,
+                    'error'
+                )
+            }
             var subCircuitScope = {}
             YosysJSON2CV(
                 circuitData,
-                globalScope,
+                targetScope,
                 'verilogCircuit',
                 subCircuitScope,
                 true
             )
-            changeCircuitName(circuitData.name)
+            changeCircuitName(circuitData.name, targetScope.id)
             showMessage('Verilog Circuit Successfully Created')
             setVerilogOutput('Verilog Circuit Successfully Created', 'success')
         })
         .catch((error) => {
+            if (isStaleRequest()) return
             if (isDesktop) {
                 if (error.name === 'SynthesisTimeoutError') {
                     var timeoutMessage =
@@ -355,9 +464,11 @@ export default function generateVerilogCircuit(
                     showError('There is some issue with the code')
                     error.json()
                         .then((errorMessage) => {
+                            if (isStaleRequest()) return
                             setVerilogOutput(errorMessage.message, 'error')
                         })
                         .catch(() => {
+                            if (isStaleRequest()) return
                             setVerilogOutput('Server returned a non-JSON error response', 'error')
                         })
                 }
