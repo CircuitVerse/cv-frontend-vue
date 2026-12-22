@@ -1,8 +1,11 @@
 import {
     createNewCircuitScope,
+    newCircuit,
+    scopeList,
     switchCircuit,
     changeCircuitName,
 } from './circuit'
+import { SimulatorStore } from '#/store/SimulatorStore/SimulatorStore'
 import { synthesizeVerilog } from './synthesis/clientSynthesis.js'
 import { computeLayout, computePortLayout } from './synthesis/circuitLayout.js';
 import { isTauri } from '@tauri-apps/api/core'
@@ -262,6 +265,27 @@ export function YosysJSON2CV(
     subCircuitScope = {},
     root = false
 ) {
+    const prevGlobalScope = globalScope
+    const hasSubcircuits =
+        Boolean(JSON.subcircuits) && Object.keys(JSON.subcircuits).length > 0
+    const shouldRestoreUI =
+        root && hasSubcircuits && prevGlobalScope !== parentScope
+    let uiSnapshot = null
+    if (shouldRestoreUI) {
+        const simulatorStore = SimulatorStore()
+        const simulatorMobileStore = useSimulatorMobileStore()
+        uiSnapshot = {
+            activeCircuit: simulatorStore.activeCircuit,
+            circuitFlags: simulatorStore.circuit_list.map((c) => ({
+                id: c.id,
+                focussed: c.focussed,
+                isVerilog: c.isVerilog,
+            })),
+            verilogMode: verilogModeGet(),
+            isVerilog: simulatorMobileStore.isVerilog,
+        }
+    }
+
     var parentID = parentScope.id
     var subScope
     if (root) {
@@ -271,64 +295,90 @@ export function YosysJSON2CV(
     }
     var circuitDevices = {}
 
-    for (var subCircuitName in JSON.subcircuits) {
-        var scope = YosysJSON2CV(
-            JSON.subcircuits[subCircuitName],
-            subScope,
-            subCircuitName,
-            subCircuitScope
-        )
-        subCircuitScope[subCircuitName] = scope.id
-    }
+    try {
+        for (var subCircuitName in JSON.subcircuits) {
+            var nestedScope = YosysJSON2CV(
+                JSON.subcircuits[subCircuitName],
+                subScope,
+                subCircuitName,
+                subCircuitScope
+            )
+            subCircuitScope[subCircuitName] = nestedScope.id
+        }
 
-    for (var device in JSON.devices) {
-        var deviceType = JSON.devices[device].type
-        if (deviceType == 'Subcircuit') {
-            var subCircuitName = JSON.devices[device].celltype
-            circuitDevices[device] = new verilogSubCircuit(
-                new SubCircuit(
-                    500,
-                    500,
-                    undefined,
-                    subCircuitScope[subCircuitName]
+        // VerilogClasses.js constructors default to globalScope, so bind it
+        // to subScope while instantiating this scope's devices and layout.
+        globalScope = subScope
+
+        for (var device in JSON.devices) {
+            var deviceType = JSON.devices[device].type
+            if (deviceType == 'Subcircuit') {
+                var subCircuitCellName = JSON.devices[device].celltype
+                circuitDevices[device] = new verilogSubCircuit(
+                    new SubCircuit(
+                        500,
+                        500,
+                        undefined,
+                        subCircuitScope[subCircuitCellName]
+                    )
                 )
+            } else {
+                circuitDevices[device] = new yosysTypeMap[deviceType](
+                    JSON.devices[device]
+                )
+            }
+        }
+
+        applyVerilogPortLayout(subScope);
+
+        // Auto-layout: compute non-overlapping positions
+        var layoutPositions = computeLayout(JSON)
+        for (var deviceId in circuitDevices) {
+            var pos = layoutPositions[deviceId]
+            if (pos && circuitDevices[deviceId].element) {
+                circuitDevices[deviceId].element.x = pos.x
+                circuitDevices[deviceId].element.y = pos.y
+            }
+        }
+
+        for (var connection in JSON.connectors) {
+            var fromId = JSON.connectors[connection]['from']['id']
+            var fromPort = JSON.connectors[connection]['from']['port']
+            var toId = JSON.connectors[connection]['to']['id']
+            var toPort = JSON.connectors[connection]['to']['port']
+
+            var fromObj = circuitDevices[fromId]
+            var toObj = circuitDevices[toId]
+
+            var fromPortNode = fromObj.getPort(fromPort)
+            var toPortNode = toObj.getPort(toPort)
+
+            fromPortNode.connect(toPortNode)
+        }
+    } finally {
+        if (uiSnapshot) {
+            const simulatorStore = SimulatorStore()
+            const simulatorMobileStore = useSimulatorMobileStore()
+            simulatorStore.activeCircuit = uiSnapshot.activeCircuit
+            const flagsById = new Map(
+                uiSnapshot.circuitFlags.map((f) => [f.id, f])
             )
+            simulatorStore.circuit_list.forEach((c) => {
+                const saved = flagsById.get(c.id)
+                c.focussed = saved ? saved.focussed : false
+                c.isVerilog = saved ? saved.isVerilog : false
+            })
+            verilogModeSet(uiSnapshot.verilogMode)
+            simulatorMobileStore.isVerilog = uiSnapshot.isVerilog
+        }
+        if (!root && prevGlobalScope === parentScope) {
+            switchCircuit(parentID)
         } else {
-            circuitDevices[device] = new yosysTypeMap[deviceType](
-                JSON.devices[device]
-            )
+            globalScope = prevGlobalScope
         }
-    }
-
-    applyVerilogPortLayout(subScope);
-
-    // Auto-layout: compute non-overlapping positions
-    var layoutPositions = computeLayout(JSON)
-    for (var deviceId in circuitDevices) {
-        var pos = layoutPositions[deviceId]
-        if (pos && circuitDevices[deviceId].element) {
-            circuitDevices[deviceId].element.x = pos.x
-            circuitDevices[deviceId].element.y = pos.y
-        }
-    }
-
-    for (var connection in JSON.connectors) {
-        var fromId = JSON.connectors[connection]['from']['id']
-        var fromPort = JSON.connectors[connection]['from']['port']
-        var toId = JSON.connectors[connection]['to']['id']
-        var toPort = JSON.connectors[connection]['to']['port']
-
-        var fromObj = circuitDevices[fromId]
-        var toObj = circuitDevices[toId]
-
-        var fromPortNode = fromObj.getPort(fromPort)
-        var toPortNode = toObj.getPort(toPort)
-
-        fromPortNode.connect(toPortNode)
     }
 
     if (!root) {
-        switchCircuit(parentID)
         return subScope
     }
 }
@@ -376,7 +426,7 @@ export default function generateVerilogCircuit(
 
     synthesisPromise
         .then((circuitData) => {
-            if (isStaleRequest()) return
+            if (isStaleRequest() || !scopeList[scope.id]) return
             scope.initialize()
             for (var id in scope.verilogMetadata.subCircuitScopeIds)
                 delete scopeList[id]
@@ -423,9 +473,11 @@ export default function generateVerilogCircuit(
                     showError('There is some issue with the code')
                     error.json()
                         .then((errorMessage) => {
+                            if (isStaleRequest()) return
                             setVerilogOutput(errorMessage.message, 'error')
                         })
                         .catch(() => {
+                            if (isStaleRequest()) return
                             setVerilogOutput('Server returned a non-JSON error response', 'error')
                         })
                 }

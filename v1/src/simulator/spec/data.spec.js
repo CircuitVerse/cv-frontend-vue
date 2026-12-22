@@ -10,7 +10,8 @@ import { validateCanonicalJson } from '../src/data/validate';
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
-import { scopeList } from '../src/circuit';
+import { newCircuit, scopeList } from '../src/circuit';
+import { SimulatorStore } from '#/store/SimulatorStore/SimulatorStore';
 import { errorDetectedGet, errorDetectedSet, play } from '../src/engine';
 import save from '../src/data/save';
 import {
@@ -766,6 +767,173 @@ describe('data dir working', () => {
             });
             expect(synthesisStore.messages.some((m) => m.type === 'error' && m.text.includes('Conflict'))).toBe(true);
         } finally {
+            fetchSpy.mockRestore();
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+        }
+    });
+
+    test('pending synthesis builds devices and nested subcircuits into target scope after circuit switch', async () => {
+        const simulatorMobileStore = useSimulatorMobileStore();
+        const simulatorStore = SimulatorStore();
+        let editorValue = '';
+        const fromTextAreaSpy = vi.spyOn(CodeMirror, 'fromTextArea').mockReturnValue({
+            setValue: (val) => { editorValue = val; },
+            getValue: () => editorValue,
+            setOption: vi.fn(),
+            refresh: vi.fn(),
+        });
+        setupCodeMirrorEnvironment();
+
+        let resolveFetch;
+        const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(
+            () => new Promise((res) => { resolveFetch = res; })
+        );
+
+        const flushMicrotasks = async () => {
+            for (let i = 0; i < 10; i++) {
+                await Promise.resolve();
+            }
+        };
+
+        try {
+            const data = JSON.parse(JSON.stringify(gatesCircuitData));
+            data.scopes[0].verilogMetadata = {
+                isVerilogCircuit: true,
+                isMainCircuit: true,
+                code: 'module a; endmodule',
+                subCircuitScopeIds: [],
+                files: { 'main.v': 'module a; endmodule' },
+                topLevelFile: 'main.v',
+            };
+            load(data);
+            const circuitA = globalScope;
+
+            editorValue = 'module a_v2; endmodule';
+            saveVerilogCode();
+
+            const circuitB = newCircuit('CircuitB', 22222222222, false, false);
+            await nextTick();
+
+            resolveFetch({
+                ok: true,
+                json: async () => ({
+                    name: 'top_synthesized',
+                    devices: {
+                        in0: { type: 'Input', net: 'a', bits: 1 },
+                        out0: { type: 'Output', net: 'y', bits: 1 },
+                        sub_inst: { type: 'Subcircuit', celltype: 'sub1' },
+                    },
+                    connectors: [],
+                    subcircuits: {
+                        sub1: {
+                            name: 'sub1',
+                            devices: {
+                                sin0: { type: 'Input', net: 's', bits: 1 },
+                            },
+                            connectors: [],
+                            subcircuits: {},
+                        },
+                    },
+                }),
+            });
+            await flushMicrotasks();
+
+            expect(circuitA.name).toBe('top_synthesized');
+            expect(circuitA.Input).toHaveLength(1);
+            expect(circuitA.Output).toHaveLength(1);
+            expect(circuitA.SubCircuit).toHaveLength(1);
+            const nestedScope = scopeList[circuitA.SubCircuit[0].id];
+            expect(nestedScope.Input).toHaveLength(1);
+
+            expect(circuitB.name).toBe('CircuitB');
+            expect(circuitB.Input).toHaveLength(0);
+            expect(circuitB.Output).toHaveLength(0);
+            expect(circuitB.SubCircuit).toHaveLength(0);
+            expect(globalScope).toBe(circuitB);
+            expect(simulatorStore.activeCircuit.id).toBe(circuitB.id);
+        } finally {
+            fromTextAreaSpy.mockRestore();
+            fetchSpy.mockRestore();
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+        }
+    });
+
+    test('stale error.json() callbacks do not append errors after a newer save starts', async () => {
+        const simulatorMobileStore = useSimulatorMobileStore();
+        const synthesisStore = useSynthesisStore();
+        let editorValue = '';
+        const fromTextAreaSpy = vi.spyOn(CodeMirror, 'fromTextArea').mockReturnValue({
+            setValue: (val) => { editorValue = val; },
+            getValue: () => editorValue,
+            setOption: vi.fn(),
+            refresh: vi.fn(),
+        });
+        setupCodeMirrorEnvironment();
+
+        const deferred = [];
+        const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(
+            () => new Promise((res, rej) => { deferred.push({ res, rej }); })
+        );
+
+        const flushMicrotasks = async () => {
+            for (let i = 0; i < 10; i++) {
+                await Promise.resolve();
+            }
+        };
+
+        try {
+            const data = JSON.parse(JSON.stringify(gatesCircuitData));
+            data.scopes[0].verilogMetadata = {
+                isVerilogCircuit: true,
+                isMainCircuit: true,
+                code: 'module v0; endmodule',
+                subCircuitScopeIds: [],
+                files: { 'main.v': 'module v0; endmodule' },
+                topLevelFile: 'main.v',
+            };
+            load(data);
+
+            // Stale JSON body resolves after newer save starts
+            let resolveStaleJson;
+            const staleResp1 = new Response('', { status: 400 });
+            vi.spyOn(staleResp1, 'json').mockImplementation(
+                () => new Promise((res) => { resolveStaleJson = res; })
+            );
+            editorValue = 'module v1; endmodule';
+            saveVerilogCode();
+            deferred[0].rej(staleResp1);
+            await flushMicrotasks();
+
+            editorValue = 'module v2; endmodule';
+            saveVerilogCode();
+            resolveStaleJson({ message: 'stale parse error' });
+            await flushMicrotasks();
+            expect(synthesisStore.messages.some((m) => m.text === 'stale parse error')).toBe(false);
+
+            // Stale JSON body rejects after newer save starts
+            let rejectStaleJson;
+            const staleResp2 = new Response('', { status: 400 });
+            vi.spyOn(staleResp2, 'json').mockImplementation(
+                () => new Promise((_, rej) => { rejectStaleJson = rej; })
+            );
+            deferred[1].rej(staleResp2);
+            await flushMicrotasks();
+
+            editorValue = 'module v3; endmodule';
+            saveVerilogCode();
+            rejectStaleJson(new Error('invalid json'));
+            await flushMicrotasks();
+            expect(
+                synthesisStore.messages.some(
+                    (m) => m.text === 'Server returned a non-JSON error response'
+                )
+            ).toBe(false);
+        } finally {
+            fromTextAreaSpy.mockRestore();
             fetchSpy.mockRestore();
             verilogModeSet(false);
             simulatorMobileStore.isVerilog = false;
