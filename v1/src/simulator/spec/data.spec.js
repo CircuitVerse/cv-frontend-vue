@@ -815,6 +815,7 @@ describe('data dir working', () => {
 
             const circuitB = newCircuit('CircuitB', 22222222222, false, false);
             await nextTick();
+            editorValue = 'unsaved circuit B draft';
 
             resolveFetch({
                 ok: true,
@@ -853,6 +854,7 @@ describe('data dir working', () => {
             expect(circuitB.SubCircuit).toHaveLength(0);
             expect(globalScope).toBe(circuitB);
             expect(simulatorStore.activeCircuit.id).toBe(circuitB.id);
+            expect(editorValue).toBe('unsaved circuit B draft');
         } finally {
             fromTextAreaSpy.mockRestore();
             fetchSpy.mockRestore();

@@ -1,4 +1,4 @@
-import {
+import Scope, {
     createNewCircuitScope,
     newCircuit,
     scopeList,
@@ -35,7 +35,7 @@ import 'codemirror/addon/edit/closebrackets.js'
 import 'codemirror/addon/hint/anyword-hint.js'
 import 'codemirror/addon/hint/show-hint.js'
 import 'codemirror/addon/display/autorefresh.js'
-import { showError, showMessage } from './utils'
+import { showError, showMessage, stripTags } from './utils'
 import { showProperties } from './ux'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { useSynthesisStore } from '#/store/synthesisStore'
@@ -258,38 +258,39 @@ function applyVerilogPortLayout(scope) {
     }
 }
 
+function createBackgroundVerilogScope(name) {
+    const cleanName = stripTags(name || 'Untitled-Circuit')
+    if (!cleanName) return undefined
+    const scope = new Scope(cleanName)
+    scope.verilogMetadata.isVerilogCircuit = true
+    scope.verilogMetadata.isMainCircuit = false
+    scopeList[scope.id] = scope
+    SimulatorStore().circuit_list.push({
+        id: scope.id,
+        name: scope.name,
+        isVerilog: false,
+        focussed: false,
+    })
+    return scope
+}
+
 export function YosysJSON2CV(
     JSON,
     parentScope = globalScope,
     name = 'verilogCircuit',
     subCircuitScope = {},
-    root = false
+    root = false,
+    background = false
 ) {
     const prevGlobalScope = globalScope
-    const hasSubcircuits =
-        Boolean(JSON.subcircuits) && Object.keys(JSON.subcircuits).length > 0
-    const shouldRestoreUI =
-        root && hasSubcircuits && prevGlobalScope !== parentScope
-    let uiSnapshot = null
-    if (shouldRestoreUI) {
-        const simulatorStore = SimulatorStore()
-        const simulatorMobileStore = useSimulatorMobileStore()
-        uiSnapshot = {
-            activeCircuit: simulatorStore.activeCircuit,
-            circuitFlags: simulatorStore.circuit_list.map((c) => ({
-                id: c.id,
-                focussed: c.focussed,
-                isVerilog: c.isVerilog,
-            })),
-            verilogMode: verilogModeGet(),
-            isVerilog: simulatorMobileStore.isVerilog,
-        }
-    }
+    const runInBackground = background || (root && prevGlobalScope !== parentScope)
 
     var parentID = parentScope.id
     var subScope
     if (root) {
         subScope = parentScope
+    } else if (runInBackground) {
+        subScope = createBackgroundVerilogScope(name)
     } else {
         subScope = newCircuit(name, undefined, true, false)
     }
@@ -301,7 +302,9 @@ export function YosysJSON2CV(
                 JSON.subcircuits[subCircuitName],
                 subScope,
                 subCircuitName,
-                subCircuitScope
+                subCircuitScope,
+                false,
+                runInBackground
             )
             subCircuitScope[subCircuitName] = nestedScope.id
         }
@@ -356,22 +359,7 @@ export function YosysJSON2CV(
             fromPortNode.connect(toPortNode)
         }
     } finally {
-        if (uiSnapshot) {
-            const simulatorStore = SimulatorStore()
-            const simulatorMobileStore = useSimulatorMobileStore()
-            simulatorStore.activeCircuit = uiSnapshot.activeCircuit
-            const flagsById = new Map(
-                uiSnapshot.circuitFlags.map((f) => [f.id, f])
-            )
-            simulatorStore.circuit_list.forEach((c) => {
-                const saved = flagsById.get(c.id)
-                c.focussed = saved ? saved.focussed : false
-                c.isVerilog = saved ? saved.isVerilog : false
-            })
-            verilogModeSet(uiSnapshot.verilogMode)
-            simulatorMobileStore.isVerilog = uiSnapshot.isVerilog
-        }
-        if (!root && prevGlobalScope === parentScope) {
+        if (!root && !runInBackground) {
             switchCircuit(parentID)
         } else {
             globalScope = prevGlobalScope
