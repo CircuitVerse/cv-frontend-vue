@@ -45,7 +45,7 @@ import { toRefs } from 'vue'
 
 var editor
 var verilogMode = false
-const latestSynthesisRequestByScope = new WeakMap()
+const latestSynthesisRequestByScopeId = new Map()
 
 export async function createVerilogCircuit() {
     const returned = await createNewCircuitScope(
@@ -392,10 +392,11 @@ export default function generateVerilogCircuit(
     verilogCode,
     scope = globalScope
 ) {
-    const requestId = (latestSynthesisRequestByScope.get(scope) ?? 0) + 1
-    latestSynthesisRequestByScope.set(scope, requestId)
+    const scopeId = String(scope.id)
+    const requestId = (latestSynthesisRequestByScopeId.get(scopeId) ?? 0) + 1
+    latestSynthesisRequestByScopeId.set(scopeId, requestId)
     const isStaleRequest = () =>
-        latestSynthesisRequestByScope.get(scope) !== requestId
+        latestSynthesisRequestByScopeId.get(scopeId) !== requestId
 
     clearVerilogOutput()
     const isDesktop = isTauri()
@@ -414,13 +415,15 @@ export default function generateVerilogCircuit(
 
     synthesisPromise
         .then((circuitData) => {
-            if (isStaleRequest() || !scopeList[scope.id]) return
-            scope.initialize()
-            for (var id in scope.verilogMetadata.subCircuitScopeIds)
+            if (isStaleRequest()) return
+            const targetScope = scopeList[scopeId]
+            if (!targetScope) return
+            targetScope.initialize()
+            for (var id in targetScope.verilogMetadata.subCircuitScopeIds)
                 delete scopeList[id]
-            scope.verilogMetadata.subCircuitScopeIds = []
-            const conflictFile = getConflictTargetFile(scope.verilogMetadata)
-            setVerilogMetadataCode(scope.verilogMetadata, verilogCode, {
+            targetScope.verilogMetadata.subCircuitScopeIds = []
+            const conflictFile = getConflictTargetFile(targetScope.verilogMetadata)
+            setVerilogMetadataCode(targetScope.verilogMetadata, verilogCode, {
                 syncFile: conflictFile === null,
             })
             if (conflictFile !== null) {
@@ -432,12 +435,12 @@ export default function generateVerilogCircuit(
             var subCircuitScope = {}
             YosysJSON2CV(
                 circuitData,
-                scope,
+                targetScope,
                 'verilogCircuit',
                 subCircuitScope,
                 true
             )
-            changeCircuitName(circuitData.name, scope.id)
+            changeCircuitName(circuitData.name, targetScope.id)
             showMessage('Verilog Circuit Successfully Created')
             setVerilogOutput('Verilog Circuit Successfully Created', 'success')
         })

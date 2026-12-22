@@ -10,7 +10,7 @@ import { validateCanonicalJson } from '../src/data/validate';
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
-import { newCircuit, scopeList } from '../src/circuit';
+import { newCircuit, scopeList, switchCircuit } from '../src/circuit';
 import { SimulatorStore } from '#/store/SimulatorStore/SimulatorStore';
 import { errorDetectedGet, errorDetectedSet, play } from '../src/engine';
 import save from '../src/data/save';
@@ -934,6 +934,133 @@ describe('data dir working', () => {
                     (m) => m.text === 'Server returned a non-JSON error response'
                 )
             ).toBe(false);
+        } finally {
+            fromTextAreaSpy.mockRestore();
+            fetchSpy.mockRestore();
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+        }
+    });
+
+    test('switching tabs after undo preserves redo history on a regular v1 circuit', async () => {
+        const simulatorMobileStore = useSimulatorMobileStore();
+        try {
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+
+            load(gatesCircuitData);
+            const circuitAId = String(globalScope.id);
+            const initialWidth = globalScope.layout.width;
+
+            scheduleBackup(globalScope);
+            globalScope.layout = { ...globalScope.layout, width: initialWidth + 20 };
+            scheduleBackup(globalScope);
+
+            undo();
+            expect(globalScope.layout.width).toBe(initialWidth);
+            expect(globalScope.history).toHaveLength(1);
+
+            const circuitB = newCircuit('OtherTab', 33333333333, false, false);
+            await nextTick();
+            expect(String(globalScope.id)).toBe(String(circuitB.id));
+
+            // Switch to circuit A, then away (triggers scheduleBackup on A), then back
+            switchCircuit(circuitAId);
+            switchCircuit(String(circuitB.id));
+            switchCircuit(circuitAId);
+            expect(globalScope.history).toHaveLength(1);
+
+            redo();
+            expect(globalScope.layout.width).toBe(initialWidth + 20);
+        } finally {
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+        }
+    });
+
+    test('pending synthesis applies to live scope after undo and newer save invalidates it by id', async () => {
+        const simulatorMobileStore = useSimulatorMobileStore();
+        let editorValue = '';
+        const fromTextAreaSpy = vi.spyOn(CodeMirror, 'fromTextArea').mockReturnValue({
+            setValue: (val) => { editorValue = val; },
+            getValue: () => editorValue,
+            setOption: vi.fn(),
+            refresh: vi.fn(),
+        });
+        setupCodeMirrorEnvironment();
+
+        const deferred = [];
+        const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(
+            () => new Promise((res) => { deferred.push(res); })
+        );
+
+        const okSynthResponse = (name) => ({
+            ok: true,
+            json: async () => ({
+                name,
+                devices: {
+                    in0: { type: 'Input', net: 'a', bits: 1 },
+                },
+                connectors: [],
+                subcircuits: {},
+            }),
+        });
+
+        const flushMicrotasks = async () => {
+            for (let i = 0; i < 10; i++) {
+                await Promise.resolve();
+            }
+        };
+
+        try {
+            const data = JSON.parse(JSON.stringify(gatesCircuitData));
+            data.scopes[0].verilogMetadata = {
+                isVerilogCircuit: true,
+                isMainCircuit: true,
+                code: 'module u0; endmodule',
+                subCircuitScopeIds: [],
+                files: { 'main.v': 'module u0; endmodule' },
+                topLevelFile: 'main.v',
+            };
+            load(data);
+            scheduleBackup(globalScope);
+            globalScope.layout = { ...globalScope.layout, width: globalScope.layout.width + 10 };
+            scheduleBackup(globalScope);
+
+            const oldScope = globalScope;
+            const oldInputCount = oldScope.Input.length;
+            editorValue = 'module u1; endmodule';
+            saveVerilogCode();
+
+            // Undo replaces scopeList[id] with a new Scope instance under the same id
+            undo();
+            const liveScope = globalScope;
+            expect(liveScope).not.toBe(oldScope);
+            expect(String(liveScope.id)).toBe(String(oldScope.id));
+
+            deferred[0](okSynthResponse('applied_to_live'));
+            await flushMicrotasks();
+
+            expect(liveScope.name).toBe('applied_to_live');
+            expect(liveScope.Input).toHaveLength(1);
+            expect(oldScope.Input).toHaveLength(oldInputCount);
+
+            // A newer save on the replacement scope invalidates an older in-flight request by id
+            scheduleBackup(liveScope);
+            editorValue = 'module u2; endmodule';
+            saveVerilogCode();
+            undo();
+            const liveScopeAfterSecondUndo = globalScope;
+            editorValue = 'module u3; endmodule';
+            saveVerilogCode();
+
+            deferred[1](okSynthResponse('stale_u2'));
+            await flushMicrotasks();
+            expect(liveScopeAfterSecondUndo.name).not.toBe('stale_u2');
+            expect(liveScopeAfterSecondUndo.verilogMetadata.code).toBe('module u3; endmodule');
         } finally {
             fromTextAreaSpy.mockRestore();
             fetchSpy.mockRestore();
