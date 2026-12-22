@@ -24,7 +24,13 @@ import createSaveAsImgPrompt from '../src/data/saveImage';
 import { nextTick } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
-import { saveVerilogCode, setupCodeMirrorEnvironment, verilogModeSet } from '../src/Verilog2CV';
+import generateVerilogCircuit, {
+    saveVerilogCode,
+    setupCodeMirrorEnvironment,
+    verilogModeSet,
+} from '../src/Verilog2CV';
+import { usePromptStore } from '#/store/promptStore';
+import { useSynthesisStore } from '#/store/synthesisStore';
 import CodeMirror from 'codemirror/lib/codemirror.js';
 import simulator from '#/pages/simulatorHandler.vue';
 import { createRouter, createWebHistory } from 'vue-router';
@@ -508,6 +514,258 @@ describe('data dir working', () => {
             });
         } finally {
             fromTextAreaSpy.mockRestore();
+            fetchSpy.mockRestore();
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+        }
+    });
+
+    test('saveVerilogCode detects code/files conflicts and resolves per user choice', async () => {
+        const simulatorMobileStore = useSimulatorMobileStore();
+        const promptStore = usePromptStore();
+        const synthesisStore = useSynthesisStore();
+        let editorValue = '';
+        const fromTextAreaSpy = vi.spyOn(CodeMirror, 'fromTextArea').mockReturnValue({
+            setValue: (val) => { editorValue = val; },
+            getValue: () => editorValue,
+            setOption: vi.fn(),
+            refresh: vi.fn(),
+        });
+        setupCodeMirrorEnvironment();
+
+        const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                name: 'top',
+                devices: {},
+                connectors: [],
+                subcircuits: {},
+            }),
+        });
+
+        const flushMicrotasks = async () => {
+            for (let i = 0; i < 10; i++) {
+                await Promise.resolve();
+            }
+        };
+
+        const makeConflictedData = () => {
+            const data = JSON.parse(JSON.stringify(gatesCircuitData));
+            data.scopes[0].verilogMetadata = {
+                isVerilogCircuit: true,
+                isMainCircuit: true,
+                code: 'module from_code; endmodule',
+                subCircuitScopeIds: [],
+                files: {
+                    'top.v': 'module from_file; endmodule',
+                    'alu.v': 'module alu; endmodule',
+                },
+                topLevelFile: 'top.v',
+            };
+            return data;
+        };
+
+        try {
+            // Cancel: leaves code, files, and editor untouched; does not start synthesis
+            load(makeConflictedData());
+            editorValue = 'module from_editor; endmodule';
+            const cancelPromise = saveVerilogCode();
+            expect(promptStore.confirm.activate).toBe(true);
+            expect(synthesisStore.messages.some((m) => m.type === 'error')).toBe(true);
+            promptStore.resolvePromise('Cancel');
+            await cancelPromise;
+            expect(globalScope.verilogMetadata.code).toBe('module from_code; endmodule');
+            expect(globalScope.verilogMetadata.files).toEqual({
+                'top.v': 'module from_file; endmodule',
+                'alu.v': 'module alu; endmodule',
+            });
+            expect(editorValue).toBe('module from_editor; endmodule');
+            expect(fetchSpy).not.toHaveBeenCalled();
+
+            // Keep File: adopts files[topLevelFile] into code and editor
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+            load(makeConflictedData());
+            editorValue = 'module from_editor; endmodule';
+            const keepFilePromise = saveVerilogCode();
+            promptStore.resolvePromise('Keep File');
+            await keepFilePromise;
+            await flushMicrotasks();
+            expect(globalScope.verilogMetadata.code).toBe('module from_file; endmodule');
+            expect(editorValue).toBe('module from_file; endmodule');
+            expect(globalScope.verilogMetadata.files).toEqual({
+                'top.v': 'module from_file; endmodule',
+                'alu.v': 'module alu; endmodule',
+            });
+
+            // Keep Editor: overwrites both code and files[topLevelFile] with editor text
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+            load(makeConflictedData());
+            editorValue = 'module from_editor; endmodule';
+            const keepEditorPromise = saveVerilogCode();
+            promptStore.resolvePromise('Keep Editor');
+            await keepEditorPromise;
+            await flushMicrotasks();
+            expect(globalScope.verilogMetadata.code).toBe('module from_editor; endmodule');
+            expect(globalScope.verilogMetadata.files).toEqual({
+                'top.v': 'module from_editor; endmodule',
+                'alu.v': 'module alu; endmodule',
+            });
+        } finally {
+            promptStore.confirm.activate = false;
+            promptStore.resolvePromise = () => {};
+            fromTextAreaSpy.mockRestore();
+            fetchSpy.mockRestore();
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+        }
+    });
+
+    test('stale synthesis completions do not overwrite newer saved code or files', async () => {
+        const simulatorMobileStore = useSimulatorMobileStore();
+        let editorValue = '';
+        const fromTextAreaSpy = vi.spyOn(CodeMirror, 'fromTextArea').mockReturnValue({
+            setValue: (val) => { editorValue = val; },
+            getValue: () => editorValue,
+            setOption: vi.fn(),
+            refresh: vi.fn(),
+        });
+        setupCodeMirrorEnvironment();
+
+        const deferred = [];
+        const fetchSpy = vi.spyOn(global, 'fetch').mockImplementation(() => {
+            let resolve;
+            let reject;
+            const promise = new Promise((res, rej) => {
+                resolve = res;
+                reject = rej;
+            });
+            deferred.push({ resolve, reject });
+            return promise;
+        });
+
+        const okResponse = () => ({
+            ok: true,
+            json: async () => ({
+                name: 'top',
+                devices: {},
+                connectors: [],
+                subcircuits: {},
+            }),
+        });
+
+        const flushMicrotasks = async () => {
+            for (let i = 0; i < 10; i++) {
+                await Promise.resolve();
+            }
+        };
+
+        try {
+            const data = JSON.parse(JSON.stringify(gatesCircuitData));
+            data.scopes[0].verilogMetadata = {
+                isVerilogCircuit: true,
+                isMainCircuit: true,
+                code: 'module v0; endmodule',
+                subCircuitScopeIds: [],
+                files: {
+                    'top.v': 'module v0; endmodule',
+                    'alu.v': 'module alu; endmodule',
+                },
+                topLevelFile: 'top.v',
+            };
+            load(data);
+
+            // Overlapping saves: v2 resolves first, then stale v1 resolves late
+            editorValue = 'module v1; endmodule';
+            saveVerilogCode();
+            editorValue = 'module v2; endmodule';
+            saveVerilogCode();
+
+            deferred[1].resolve(okResponse());
+            await flushMicrotasks();
+            deferred[0].resolve(okResponse());
+            await flushMicrotasks();
+
+            expect(globalScope.verilogMetadata.code).toBe('module v2; endmodule');
+            expect(globalScope.verilogMetadata.files).toEqual({
+                'top.v': 'module v2; endmodule',
+                'alu.v': 'module alu; endmodule',
+            });
+
+            // Latest save fails, then earlier in-flight save resolves late: v4 must stay stored
+            editorValue = 'module v3; endmodule';
+            saveVerilogCode();
+            editorValue = 'module v4; endmodule';
+            saveVerilogCode();
+
+            deferred[3].reject(new Error('synthesis failed'));
+            await flushMicrotasks();
+            deferred[2].resolve(okResponse());
+            await flushMicrotasks();
+
+            expect(globalScope.verilogMetadata.code).toBe('module v4; endmodule');
+            expect(globalScope.verilogMetadata.files).toEqual({
+                'top.v': 'module v4; endmodule',
+                'alu.v': 'module alu; endmodule',
+            });
+        } finally {
+            fromTextAreaSpy.mockRestore();
+            fetchSpy.mockRestore();
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+        }
+    });
+
+    test('direct generateVerilogCircuit preserves conflicting topLevelFile entry', async () => {
+        const simulatorMobileStore = useSimulatorMobileStore();
+        const synthesisStore = useSynthesisStore();
+        const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                name: 'top',
+                devices: {},
+                connectors: [],
+                subcircuits: {},
+            }),
+        });
+
+        const flushMicrotasks = async () => {
+            for (let i = 0; i < 10; i++) {
+                await Promise.resolve();
+            }
+        };
+
+        try {
+            const data = JSON.parse(JSON.stringify(gatesCircuitData));
+            data.scopes[0].verilogMetadata = {
+                isVerilogCircuit: true,
+                isMainCircuit: true,
+                code: 'module from_code; endmodule',
+                subCircuitScopeIds: [],
+                files: {
+                    'top.v': 'module from_file; endmodule',
+                    'alu.v': 'module alu; endmodule',
+                },
+                topLevelFile: 'top.v',
+            };
+            load(data);
+
+            generateVerilogCircuit('module synthesized; endmodule', globalScope);
+            await flushMicrotasks();
+
+            expect(globalScope.verilogMetadata.code).toBe('module synthesized; endmodule');
+            expect(globalScope.verilogMetadata.files).toEqual({
+                'top.v': 'module from_file; endmodule',
+                'alu.v': 'module alu; endmodule',
+            });
+            expect(synthesisStore.messages.some((m) => m.type === 'error' && m.text.includes('Conflict'))).toBe(true);
+        } finally {
             fetchSpy.mockRestore();
             verilogModeSet(false);
             simulatorMobileStore.isVerilog = false;

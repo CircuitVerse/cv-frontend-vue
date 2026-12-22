@@ -37,10 +37,12 @@ import { showProperties } from './ux'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { useSynthesisStore } from '#/store/synthesisStore'
 import { useVerilogStore } from '#/store/verilogStore'
+import { confirmMultiOption } from '#/utils/confirm'
 import { toRefs } from 'vue'
 
 var editor
 var verilogMode = false
+const latestSynthesisRequestByScope = new WeakMap()
 
 export async function createVerilogCircuit() {
     const returned = await createNewCircuitScope(
@@ -62,22 +64,60 @@ export async function createVerilogCircuit() {
     }
 }
 
-function setVerilogMetadataCode(verilogMetadata, code) {
-    verilogMetadata.code = code
+function isPlainObject(value) {
+    return value !== null && typeof value === 'object' && !Array.isArray(value)
+}
+
+function getConflictTargetFile(verilogMetadata) {
+    if (!isPlainObject(verilogMetadata.files)) return null
+    const targetFile = verilogMetadata.topLevelFile || 'main.v'
     if (
-        verilogMetadata.files !== null &&
-        typeof verilogMetadata.files === 'object' &&
-        !Array.isArray(verilogMetadata.files)
+        Object.prototype.hasOwnProperty.call(verilogMetadata.files, targetFile) &&
+        verilogMetadata.files[targetFile] !== verilogMetadata.code
     ) {
+        return targetFile
+    }
+    return null
+}
+
+function setVerilogMetadataCode(verilogMetadata, code, { syncFile = true } = {}) {
+    verilogMetadata.code = code
+    if (syncFile && isPlainObject(verilogMetadata.files)) {
         const targetFile = verilogMetadata.topLevelFile || 'main.v'
         verilogMetadata.files[targetFile] = code
     }
 }
 
-export function saveVerilogCode() {
+export async function saveVerilogCode() {
     var code = editor.getValue()
-    setVerilogMetadataCode(globalScope.verilogMetadata, code)
-    generateVerilogCircuit(code)
+    const scope = globalScope
+    const metadata = scope.verilogMetadata
+    const conflictFile = getConflictTargetFile(metadata)
+    if (conflictFile !== null) {
+        const message = `Conflict detected between saved code and files["${conflictFile}"]. Choose which version to keep.`
+        setVerilogOutput(message, 'error')
+        const choice = await confirmMultiOption(message, [
+            'Keep Editor',
+            'Keep File',
+            'Cancel',
+        ])
+        if (scope.verilogMetadata !== metadata) return
+        if (choice === 'Keep File') {
+            if (!isPlainObject(metadata.files)) return
+            const targetFile = metadata.topLevelFile || 'main.v'
+            if (!Object.prototype.hasOwnProperty.call(metadata.files, targetFile)) return
+            const fileCode = metadata.files[targetFile]
+            metadata.code = fileCode
+            if (globalScope === scope) editor.setValue(fileCode)
+            generateVerilogCircuit(fileCode, scope)
+            return
+        }
+        if (choice !== 'Keep Editor') {
+            return
+        }
+    }
+    setVerilogMetadataCode(metadata, code)
+    generateVerilogCircuit(code, scope)
 }
 
 export function applyVerilogTheme(theme) {
@@ -314,6 +354,11 @@ export default function generateVerilogCircuit(
     verilogCode,
     scope = globalScope
 ) {
+    const requestId = (latestSynthesisRequestByScope.get(scope) ?? 0) + 1
+    latestSynthesisRequestByScope.set(scope, requestId)
+    const isStaleRequest = () =>
+        latestSynthesisRequestByScope.get(scope) !== requestId
+
     clearVerilogOutput()
     const isDesktop = isTauri()
 
@@ -325,30 +370,41 @@ export default function generateVerilogCircuit(
 
     var synthesisPromise = isDesktop
         ? synthesizeVerilog(verilogCode, (progress) => {
-            setVerilogOutput(progress, 'info')
+            if (!isStaleRequest()) setVerilogOutput(progress, 'info')
         })
         : serverSynthesis(verilogCode)
 
     synthesisPromise
         .then((circuitData) => {
+            if (isStaleRequest()) return
             scope.initialize()
             for (var id in scope.verilogMetadata.subCircuitScopeIds)
                 delete scopeList[id]
             scope.verilogMetadata.subCircuitScopeIds = []
-            setVerilogMetadataCode(scope.verilogMetadata, verilogCode)
+            const conflictFile = getConflictTargetFile(scope.verilogMetadata)
+            setVerilogMetadataCode(scope.verilogMetadata, verilogCode, {
+                syncFile: conflictFile === null,
+            })
+            if (conflictFile !== null) {
+                setVerilogOutput(
+                    `Conflict detected between saved code and files["${conflictFile}"]; kept existing file entry unchanged.`,
+                    'error'
+                )
+            }
             var subCircuitScope = {}
             YosysJSON2CV(
                 circuitData,
-                globalScope,
+                scope,
                 'verilogCircuit',
                 subCircuitScope,
                 true
             )
-            changeCircuitName(circuitData.name)
+            changeCircuitName(circuitData.name, scope.id)
             showMessage('Verilog Circuit Successfully Created')
             setVerilogOutput('Verilog Circuit Successfully Created', 'success')
         })
         .catch((error) => {
+            if (isStaleRequest()) return
             if (isDesktop) {
                 if (error.name === 'SynthesisTimeoutError') {
                     var timeoutMessage =
