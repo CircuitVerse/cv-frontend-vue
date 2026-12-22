@@ -17,6 +17,7 @@
             "download_btn": "Download Circuit",
             "copy_btn": "Copy to Clipboard",
             "copy_success": "Project data copied to clipboard",
+            "copy_failed": "Failed to copy to clipboard. Please try again or copy manually.",
             "generate_error": "Failed to generate export. Please check your circuit and try again.",
             "generate_error_prefix": "Failed to generate export"
         },

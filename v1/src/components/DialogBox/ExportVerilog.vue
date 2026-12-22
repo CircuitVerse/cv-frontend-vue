@@ -86,7 +86,11 @@ function downloadVerilog() {
     SimulatorState.dialogBox.exportverilog_dialog = false
 }
 function copyClipboard() {
-    copyToClipboard(code.value)
+    const copied = copyToClipboard(code.value)
+    if (!copied) {
+        showMessage('Failed to copy to clipboard. Please try again or copy manually.', 'error')
+        return
+    }
     showMessage('Code has been copied')
     SimulatorState.dialogBox.exportverilog_dialog = false
 }

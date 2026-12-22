@@ -107,7 +107,11 @@ function onDownload() {
 
 function onCopy() {
     if (exportError.value) return
-    copyToClipboard(previewCode.value)
+    const copied = copyToClipboard(previewCode.value)
+    if (!copied) {
+        showMessage(t('simulator.export.copy_failed'), 'error')
+        return
+    }
     showMessage(t('simulator.export.copy_success'))
     SimulatorState.dialogBox.export_project_dialog = false
 }

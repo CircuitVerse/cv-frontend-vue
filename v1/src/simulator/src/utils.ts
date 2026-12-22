@@ -62,11 +62,11 @@ export function showError(error: string) {
 }
 
 // Helper function to show message
-export function showMessage(mes: string) {
+export function showMessage(mes: string, type: "success" | "error" = "success") {
   if (mes === prevShowMessage) return;
   prevShowMessage = mes;
 
-  useActions().showMessage(mes, "success");
+  useActions().showMessage(mes, type);
 }
 
 export function distance(x1: number, y1: number, x2: number, y2: number) {
