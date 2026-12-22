@@ -164,7 +164,7 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, onBeforeMount, onMounted, watch, computed } from 'vue'
+import { ref, onBeforeMount, onMounted, onUnmounted, watch, computed } from 'vue'
 import { useRoute } from 'vue-router'
 import { simulationArea, changeClockTime } from '#/simulator/src/simulationArea'
 import {
@@ -272,15 +272,25 @@ function zoomOutEmbed() {
     ZoomOut()
 }
 
-// Center focus accordingly
-function exitHandler() {
-    setTimeout(() => {
+const fullscreenEvents = [
+    'fullscreenchange',
+    'webkitfullscreenchange',
+    'mozfullscreenchange',
+    'MSFullscreenChange',
+]
+let fullscreenFrame: number | null = null
+
+function onFullscreenChange() {
+    // Recenter once after the resize handler updates the canvas dimensions.
+    if (fullscreenFrame !== null) return
+    fullscreenFrame = requestAnimationFrame(() => {
+        fullscreenFrame = null
         Object.keys(scopeList).forEach((id) => {
             scopeList[id].centerFocus(true)
         })
         gridUpdateSet(true)
         scheduleUpdate()
-    }, 100)
+    })
 }
 
 function GoInFullscreen(element) {
@@ -324,13 +334,18 @@ function toggleFullScreen() {
     }
 }
 
-// Full screen Listeners
-if (document.addEventListener) {
-    document.addEventListener('webkitfullscreenchange', exitHandler, false)
-    document.addEventListener('mozfullscreenchange', exitHandler, false)
-    document.addEventListener('fullscreenchange', exitHandler, false)
-    document.addEventListener('MSFullscreenChange', exitHandler, false)
-}
+onMounted(() => {
+    for (const event of fullscreenEvents) {
+        document.addEventListener(event, onFullscreenChange)
+    }
+})
+
+onUnmounted(() => {
+    for (const event of fullscreenEvents) {
+        document.removeEventListener(event, onFullscreenChange)
+    }
+    if (fullscreenFrame !== null) cancelAnimationFrame(fullscreenFrame)
+})
 </script>
 
 <style>
