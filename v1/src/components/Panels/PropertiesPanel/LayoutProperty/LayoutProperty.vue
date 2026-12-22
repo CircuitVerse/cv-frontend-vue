@@ -117,12 +117,14 @@ import PanelHeader from '#/components/Panels/Shared/PanelHeader.vue'
 import { layoutFunction } from '../PropertiesPanel'
 import { useLayoutStore } from '#/store/layoutStore'
 import { usePropertiesPanelStore } from '#/store/propertiesPanelStore'
+import { setupPanelListeners } from '#/simulator/src/ux'
 
 const layoutStore = useLayoutStore()
 const propertiesPanelStore = usePropertiesPanelStore()
 
 onMounted(() => {
     layoutStore.layoutDialogRef = propertiesPanelStore.layoutDialogRef;
+    setupPanelListeners('#layoutDialog')
 })
 
 watch(
