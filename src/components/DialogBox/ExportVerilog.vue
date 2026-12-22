@@ -60,6 +60,7 @@ import {
     copyToClipboard,
     downloadFile,
     openInNewTab,
+    showError,
     showMessage,
 } from '#/simulator/src/utils'
 import { getProjectName } from '#/simulator/src/data/save'
@@ -86,12 +87,18 @@ function downloadVerilog() {
     SimulatorState.dialogBox.exportverilog_dialog = false
 }
 function copyClipboard() {
-    copyToClipboard(code.value)
+    if (!copyToClipboard(code.value)) {
+        showError('Failed to copy to clipboard. Please try again.')
+        return
+    }
     showMessage('Code has been copied')
     SimulatorState.dialogBox.exportverilog_dialog = false
 }
 function edaPlayground() {
-    copyToClipboard(code.value)
+    if (!copyToClipboard(code.value)) {
+        showError('Failed to copy to clipboard. Please try again.')
+        return
+    }
     openInNewTab('https://www.edaplayground.com/x/XZpY')
     SimulatorState.dialogBox.exportverilog_dialog = false
 }
