@@ -88,7 +88,7 @@ export default class PriorityEncoder extends CircuitElement {
      * @param {number} bitWidth - new bitwidth
      */
     newBitWidth(bitWidth) {
-        if (bitWidth === undefined || bitWidth < 1 || bitWidth > 32) return
+        if (bitWidth === undefined || bitWidth < 1 || bitWidth > 10) return
         if (this.bitWidth === bitWidth) return
 
         this.bitWidth = bitWidth
