@@ -3,7 +3,7 @@ import Node, { findNode } from '../node'
 import { simulationArea } from '../simulationArea'
 import { correctWidth, rect2, fillText, oppositeDirection } from '../canvasApi'
 import { colors } from '../themer/themer'
-import { dec2bin, bin2dec } from '../node'
+import { bin2dec } from '../node'
 
 /**
  * @class
@@ -41,12 +41,6 @@ export default class ConstantVal extends CircuitElement {
         this.output1 = new Node(this.bitWidth * 10, 0, 1, this)
         this.wasClicked = false
         this.label = ''
-    }
-
-    generateVerilog() {
-        return `localparam [${this.bitWidth - 1}:0] ${this.verilogLabel}=${
-            this.bitWidth
-        }b'${this.state};`
     }
 
     /**
