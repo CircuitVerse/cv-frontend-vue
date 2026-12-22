@@ -52,7 +52,7 @@ const simulationArea: SimulationArea = {
   changeClockTime(t: number) {
     // Callers may pass raw strings (prompt, input fields, saved files)
     const time = Number(t);
-    if (!Number.isFinite(time) || time < 50) {
+    if (!Number.isFinite(time) || time < 50 || time > 2147483647) {
       return;
     }
     if (simulationArea.ClockInterval != null) {
