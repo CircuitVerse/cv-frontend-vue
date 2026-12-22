@@ -62,9 +62,21 @@ export async function createVerilogCircuit() {
     }
 }
 
+function setVerilogMetadataCode(verilogMetadata, code) {
+    verilogMetadata.code = code
+    if (
+        verilogMetadata.files !== null &&
+        typeof verilogMetadata.files === 'object' &&
+        !Array.isArray(verilogMetadata.files)
+    ) {
+        const targetFile = verilogMetadata.topLevelFile || 'main.v'
+        verilogMetadata.files[targetFile] = code
+    }
+}
+
 export function saveVerilogCode() {
     var code = editor.getValue()
-    globalScope.verilogMetadata.code = code
+    setVerilogMetadataCode(globalScope.verilogMetadata, code)
     generateVerilogCircuit(code)
 }
 
@@ -323,7 +335,7 @@ export default function generateVerilogCircuit(
             for (var id in scope.verilogMetadata.subCircuitScopeIds)
                 delete scopeList[id]
             scope.verilogMetadata.subCircuitScopeIds = []
-            scope.verilogMetadata.code = verilogCode
+            setVerilogMetadataCode(scope.verilogMetadata, verilogCode)
             var subCircuitScope = {}
             YosysJSON2CV(
                 circuitData,

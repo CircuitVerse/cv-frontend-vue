@@ -7,7 +7,6 @@ import { backUp, checkIfBackup, scheduleBackup } from '../src/data/backupCircuit
 import { canonicaliseProject } from '../src/data/canonical';
 import { importCanonical } from '../src/data/importCanonical';
 import { validateCanonicalJson } from '../src/data/validate';
-import { verilogModeSet } from '../src/Verilog2CV';
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
@@ -25,6 +24,8 @@ import createSaveAsImgPrompt from '../src/data/saveImage';
 import { nextTick } from 'vue';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
+import { saveVerilogCode, setupCodeMirrorEnvironment, verilogModeSet } from '../src/Verilog2CV';
+import CodeMirror from 'codemirror/lib/codemirror.js';
 import simulator from '#/pages/simulatorHandler.vue';
 import { createRouter, createWebHistory } from 'vue-router';
 import i18n from '#/locales/i18n';
@@ -418,6 +419,96 @@ describe('data dir working', () => {
             expect(globalScope.verilogMetadata.files).toBeUndefined();
             expect(globalScope.verilogMetadata.topLevelFile).toBeUndefined();
         } finally {
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+        }
+    });
+
+    test('saveVerilogCode keeps migrated and multi-file entries synced with code', async () => {
+        const simulatorMobileStore = useSimulatorMobileStore();
+        let editorValue = '';
+        const fromTextAreaSpy = vi.spyOn(CodeMirror, 'fromTextArea').mockReturnValue({
+            setValue: (val) => { editorValue = val; },
+            getValue: () => editorValue,
+            setOption: vi.fn(),
+            refresh: vi.fn(),
+        });
+        setupCodeMirrorEnvironment();
+
+        const legacyData = JSON.parse(JSON.stringify(gatesCircuitData));
+        legacyData.scopes[0].verilogMetadata = {
+            isVerilogCircuit: true,
+            isMainCircuit: true,
+            code: 'module old; endmodule',
+            subCircuitScopeIds: [],
+        };
+        const fetchSpy = vi.spyOn(global, 'fetch').mockResolvedValue({
+            ok: true,
+            json: async () => ({
+                name: 'top',
+                devices: {},
+                connectors: [],
+                subcircuits: {},
+            }),
+        });
+
+        const flushMicrotasks = async () => {
+            for (let i = 0; i < 10; i++) {
+                await Promise.resolve();
+            }
+        };
+
+        try {
+            load(legacyData);
+            editorValue = 'module updated; endmodule';
+            saveVerilogCode();
+            expect(globalScope.verilogMetadata.code).toBe('module updated; endmodule');
+            expect(globalScope.verilogMetadata.files['main.v']).toBe('module updated; endmodule');
+
+            await flushMicrotasks();
+            expect(globalScope.verilogMetadata.code).toBe('module updated; endmodule');
+            expect(globalScope.verilogMetadata.files['main.v']).toBe('module updated; endmodule');
+
+            const backup = backUp(globalScope);
+            const reloaded = JSON.parse(JSON.stringify(legacyData));
+            reloaded.scopes[0] = backup;
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+            load(reloaded);
+            expect(globalScope.verilogMetadata.code).toBe('module updated; endmodule');
+            expect(globalScope.verilogMetadata.files['main.v']).toBe('module updated; endmodule');
+
+            // Multi-file: updates only topLevelFile and leaves other files intact
+            const multiFileData = JSON.parse(JSON.stringify(gatesCircuitData));
+            multiFileData.scopes[0].verilogMetadata = {
+                isVerilogCircuit: true,
+                isMainCircuit: true,
+                code: 'module top; endmodule',
+                subCircuitScopeIds: [],
+                files: {
+                    'top.v': 'module top; endmodule',
+                    'alu.v': 'module alu; endmodule',
+                },
+                topLevelFile: 'top.v',
+            };
+            verilogModeSet(false);
+            simulatorMobileStore.isVerilog = false;
+            await nextTick();
+
+            load(multiFileData);
+            editorValue = 'module top_v2; endmodule';
+            saveVerilogCode();
+            await flushMicrotasks();
+            expect(globalScope.verilogMetadata.code).toBe('module top_v2; endmodule');
+            expect(globalScope.verilogMetadata.files).toEqual({
+                'top.v': 'module top_v2; endmodule',
+                'alu.v': 'module alu; endmodule',
+            });
+        } finally {
+            fromTextAreaSpy.mockRestore();
+            fetchSpy.mockRestore();
             verilogModeSet(false);
             simulatorMobileStore.isVerilog = false;
             await nextTick();
