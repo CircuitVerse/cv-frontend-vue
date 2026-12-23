@@ -301,6 +301,11 @@
         "isVerilogCircuit": { "type": "boolean" },
         "isMainCircuit": { "type": "boolean" },
         "code": { "type": "string" },
+        "files": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "topLevelFile": { "type": "string" },
         "subCircuitScopeIds": {
           "type": "array",
           "items": { "$ref": "#/$defs/ScopeId" }

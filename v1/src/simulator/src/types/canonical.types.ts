@@ -123,6 +123,8 @@ export interface CanonicalScope {
     isVerilogCircuit: boolean;
     isMainCircuit: boolean;
     code: string;
+    files?: Record<string, string>;
+    topLevelFile?: string;
     subCircuitScopeIds: string[];
   };
 }

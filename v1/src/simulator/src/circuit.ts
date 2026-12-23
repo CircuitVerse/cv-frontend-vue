@@ -306,6 +306,8 @@ export default class Scope {
     isVerilogCircuit: boolean;
     isMainCircuit: boolean;
     code: string;
+    files?: Record<string, string>;
+    topLevelFile?: string;
     subCircuitScopeIds: string[];
   };
   ox: number;
