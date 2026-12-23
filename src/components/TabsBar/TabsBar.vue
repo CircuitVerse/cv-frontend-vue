@@ -29,6 +29,7 @@
                         :class="tabsbarClasses(element)"
                         draggable="true"
                         @click="switchCircuit(element.id)"
+                        :title="element.name"
                     >
                         <span class="circuitName noSelect" @mousedown="circuitNameClicked">
                             {{ truncateString(element.name, 18) }}
