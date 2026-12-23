@@ -1,3 +1,4 @@
+import { updateVerilogSource } from './data/verilogMetadata'
 import {
     createNewCircuitScope,
     switchCircuit,
@@ -64,7 +65,7 @@ export async function createVerilogCircuit() {
 
 export function saveVerilogCode() {
     var code = editor.getValue()
-    globalScope.verilogMetadata.code = code
+    updateVerilogSource(globalScope.verilogMetadata, code)
     generateVerilogCircuit(code)
 }
 
@@ -323,7 +324,7 @@ export default function generateVerilogCircuit(
             for (var id in scope.verilogMetadata.subCircuitScopeIds)
                 delete scopeList[id]
             scope.verilogMetadata.subCircuitScopeIds = []
-            scope.verilogMetadata.code = verilogCode
+            updateVerilogSource(scope.verilogMetadata, verilogCode)
             var subCircuitScope = {}
             YosysJSON2CV(
                 circuitData,

@@ -4,6 +4,7 @@ import load, { loadScope } from '../src/data/load';
 import gatesCircuitData from './circuits/gates-circuitdata.json';
 import decoderCircuitData from './circuits/Decoders-plexers-circuitdata.json';
 import { backUp, checkIfBackup, scheduleBackup } from '../src/data/backupCircuit';
+import { updateVerilogSource } from '../src/data/verilogMetadata';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
 import Scope, { newCircuit, scopeList, switchCircuit } from '../src/circuit';
@@ -623,6 +624,54 @@ describe('data dir working', () => {
                 files: updatedFiles,
                 topLevelFile: 'extra.v',
                 subCircuitScopeIds: [],
+            });
+        });
+
+        test('legacy circuit saves edited source in both backup fields', () => {
+            const legacySource = 'module legacy_top; endmodule';
+            const editedSource = 'module legacy_top; wire edited; endmodule';
+            load({
+                name: 'LegacyVerilogEditProject',
+                timePeriod: 500,
+                clockEnabled: true,
+                projectId: 'legacy-verilog-edit-1',
+                focussedCircuit: '801',
+                orderedTabs: ['801'],
+                scopes: [{
+                    id: '801',
+                    name: 'LegacyTop',
+                    allNodes: [],
+                    restrictedCircuitElementsUsed: [],
+                    verilogMetadata: {
+                        isVerilogCircuit: true,
+                        isMainCircuit: true,
+                        code: legacySource,
+                        subCircuitScopeIds: [],
+                    },
+                }],
+            });
+            const original = backUp(globalScope);
+            expect(original.verilogMetadata.files['main.v']).toBe(legacySource);
+
+            updateVerilogSource(globalScope.verilogMetadata, editedSource);
+            const saved = backUp(globalScope);
+            expect(saved.verilogMetadata.code).toBe(editedSource);
+            expect(saved.verilogMetadata.files['main.v']).toBe(editedSource);
+            expect(saved.verilogMetadata.topLevelFile).toBe('main.v');
+            expect(original.verilogMetadata.files['main.v']).toBe(legacySource);
+        });
+
+        test('saving preserves the named top file and other sources', () => {
+            const metadata = {
+                code: 'old',
+                files: { 'top.v': 'old', 'helper.v': 'helper' },
+                topLevelFile: 'top.v',
+            };
+            updateVerilogSource(metadata, 'edited');
+            expect(metadata).toEqual({
+                code: 'edited',
+                files: { 'top.v': 'edited', 'helper.v': 'helper' },
+                topLevelFile: 'top.v',
             });
         });
 
