@@ -95,6 +95,7 @@
                     <div v-if="hasClockTime">
                         Time:
                         <input
+                            ref="timeInput"
                             v-model.lazy="timePeriod"
                             class="objectPropertyAttributeEmbed embed-time-input"
                             min="50"
@@ -191,6 +192,7 @@ import { THEME, ThemeType } from '#/assets/constants/theme'
 // <% end %>
 const route = useRoute()
 const timePeriod = ref(simulationArea.timePeriod)
+const timeInput = ref<HTMLInputElement | null>(null)
 const clockEnabled = ref(simulationArea.clockEnabled)
 
 // Embed user preferences
@@ -227,9 +229,14 @@ watch(timePeriod, (val) => {
         prevPropertyObjSet('changeClockTime') || prevPropertyObjGet()
     } else {
         if (val < 50) val = 50
-        changeClockTime(val)
+        // don't restart the timer if nothing changes
         if (Number(val) !== simulationArea.timePeriod) {
-            timePeriod.value = simulationArea.timePeriod
+            changeClockTime(val)
+        }
+        // show the applied period, even if Vue sees no model change
+        timePeriod.value = simulationArea.timePeriod
+        if (timeInput.value) {
+            timeInput.value.value = String(simulationArea.timePeriod)
         }
     }
 })
