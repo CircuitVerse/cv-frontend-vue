@@ -4,6 +4,7 @@ import { simulationArea } from '../simulationArea'
 import { correctWidth, rect2, fillText, oppositeDirection } from '../canvasApi'
 import { colors } from '../themer/themer'
 import { dec2bin, bin2dec } from '../node'
+import { showError } from '../utils'
 
 /**
  * @class
@@ -78,8 +79,23 @@ export default class ConstantVal extends CircuitElement {
      * updates state using a prompt when dbl clicked
      */
     dblclick() {
-        this.state = prompt('Re enter the value') || '0'
-        this.newBitWidth(this.state.toString().length)
+        const state = prompt('Re enter the value') || '0'
+        if (!this.isValidState(state)) {
+            showError('Invalid constant value. Please only input binary values (up to 32 bits)')
+            return
+        }
+        this.state = state
+        this.newBitWidth(this.state.length)
+    }
+
+    /**
+     * @memberof ConstantVal
+     * a constant must be 1 to 32 binary digits
+     * @param {string} state - value typed by the user
+     * @return {boolean}
+     */
+    isValidState(state) {
+        return /^[01]{1,32}$/.test(state)
     }
 
     /**
