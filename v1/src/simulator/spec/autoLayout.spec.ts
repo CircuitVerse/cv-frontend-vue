@@ -192,8 +192,8 @@ describe("Full Beautify Centroid Preservation", () => {
       computeCircuitCentroid([makeFakeInstance({ x: Number.NaN, y: 100 }) as any]),
     ).toBeUndefined();
 
-    // Asymmetric bounds rotated DOWN: [left, right, up, down] = [down, up, left, right]
-    const rotated = makeFakeInstance({
+    // Asymmetric bounds rotated DOWN: rotate(x, y) = [y, x] -> [left, right, up, down] = [up, down, left, right]
+    const rotatedDown = makeFakeInstance({
       x: 100,
       y: 200,
       direction: "DOWN",
@@ -203,8 +203,22 @@ describe("Full Beautify Centroid Preservation", () => {
       downDimensionY: 25,
       nodeList: [],
     });
-    // left=25, right=5, up=10, down=30 -> box [75..105, 190..230] -> center (90, 210)
-    expect(computeCircuitCentroid([rotated as any])).toEqual({ x: 90, y: 210 });
+    // left=5, right=25, up=10, down=30 -> box [95..125, 190..230] -> center (110, 210)
+    expect(computeCircuitCentroid([rotatedDown as any])).toEqual({ x: 110, y: 210 });
+
+    // Asymmetric bounds rotated UP: rotate(x, y) = [y, -x] -> [left, right, up, down] = [up, down, right, left]
+    const rotatedUp = makeFakeInstance({
+      x: 100,
+      y: 200,
+      direction: "UP",
+      leftDimensionX: 10,
+      rightDimensionX: 30,
+      upDimensionY: 5,
+      downDimensionY: 25,
+      nodeList: [],
+    });
+    // left=5, right=25, up=30, down=10 -> box [95..125, 170..210] -> center (110, 190)
+    expect(computeCircuitCentroid([rotatedUp as any])).toEqual({ x: 110, y: 190 });
   });
 
   test("generateElkLayout shifts components and intermediate nodes to targetCentroid", async () => {

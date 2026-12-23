@@ -82,9 +82,11 @@ function getBounds(instance: LayoutInstance): Bounds {
     if (instance.direction === "LEFT") {
       [left, right] = [right, left];
     } else if (instance.direction === "DOWN") {
-      [left, right, up, down] = [down, up, left, right];
+      // Matches rotate(x, y, "DOWN") = [y, x] in canvasApi.ts / node.js.
+      [left, right, up, down] = [up, down, left, right];
     } else if (instance.direction === "UP") {
-      [left, right, up, down] = [down, up, right, left];
+      // Matches rotate(x, y, "UP") = [y, -x] in canvasApi.ts / node.js.
+      [left, right, up, down] = [up, down, right, left];
     }
   }
 
