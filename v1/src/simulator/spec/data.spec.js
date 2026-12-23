@@ -7,6 +7,7 @@ import { checkIfBackup, scheduleBackup } from '../src/data/backupCircuit';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
 import { scopeList } from '../src/circuit';
+import { copy } from '../src/events';
 import { errorDetectedGet, errorDetectedSet, play } from '../src/engine';
 import save from '../src/data/save';
 import {
@@ -158,6 +159,45 @@ describe('data dir working', () => {
         expect(globalScope.Input[0].state).toBe(editedState);
         expect([globalScope.ox, globalScope.oy, globalScope.scale]).toEqual([125, -75, 2]);
         expect(window.loading).toBe(false);
+    });
+
+    test('copy preserves backups and redo history', () => {
+        load(decoderCircuitData);
+        scheduleBackup();
+        const originalState = globalScope.Input[0].state;
+        const editedState = originalState === 1 ? 0 : 1;
+        globalScope.Input[0].state = editedState;
+        scheduleBackup();
+
+        undo();
+        expect(globalScope.Input[0].state).toBe(originalState);
+        expect(globalScope.history.length).toBeGreaterThan(0);
+
+        const backups = [...globalScope.backups];
+        const history = [...globalScope.history];
+        const copiedData = copy([globalScope.Input[0]]);
+
+        expect(copiedData).toBeTruthy();
+        expect(globalScope.backups).toEqual(backups);
+        expect(globalScope.history).toEqual(history);
+
+        redo();
+        expect(globalScope.Input[0].state).toBe(editedState);
+    });
+
+    test('cut clears redo history', () => {
+        load(decoderCircuitData);
+        scheduleBackup();
+        const originalState = globalScope.Input[0].state;
+        globalScope.Input[0].state = originalState === 1 ? 0 : 1;
+        scheduleBackup();
+
+        undo();
+        expect(globalScope.history.length).toBeGreaterThan(0);
+
+        const cutData = copy([globalScope.Input[0]], true);
+        expect(cutData).toBeTruthy();
+        expect(globalScope.history).toEqual([]);
     });
 
     test.each([

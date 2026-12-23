@@ -241,6 +241,9 @@ export function copy(copyList: any[], cutflag: boolean = false): string | undefi
     }
   }
   tempScope.backups = globalScope.backups;
+  if (!cutflag) {
+    tempScope.history = globalScope.history;
+  }
   for (let i = 0; i < updateOrder.length; i++) {
     let prevLength = globalScope[updateOrder[i]].length; // LOL length of list will reduce automatically when deletion starts
     for (let j = 0; j < globalScope[updateOrder[i]].length; j++) {
