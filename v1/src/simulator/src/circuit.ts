@@ -90,6 +90,7 @@ export function switchCircuit(id: string) {
   simulationArea.multipleObjectSelections = [];
   simulationArea.copyList = [];
   globalScope = scopeList[id];
+  (window as Window & { syncLevelFromScale?: () => void }).syncLevelFromScale?.();
   if (globalScope.verilogMetadata.isVerilogCircuit) {
     verilogModeSet(true);
     simulatorMobileStore.isVerilog.value = true;
@@ -238,6 +239,7 @@ export function newCircuit(
     scope.verilogMetadata.isMainCircuit = isVerilogMain;
   }
   globalScope = scope;
+  (window as Window & { syncLevelFromScale?: () => void }).syncLevelFromScale?.();
   // $('.circuits').removeClass('current')
   circuit_list.value.forEach((circuit) => (circuit.focussed = false));
   circuit_list.value[circuit_list.value.length - 1].focussed = true;

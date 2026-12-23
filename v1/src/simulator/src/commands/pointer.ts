@@ -28,7 +28,7 @@ import { removeMiniMap, updatelastMinimapShown } from "../minimap";
 import { layoutModeGet, layoutUpdate } from "../layoutMode";
 import { updateRestrictedElementsList } from "../restrictedElementDiv";
 import { useSimulatorMobileStore } from "#/store/simulatorMobileStore";
-import { zoomBy } from "./zoom";
+import { zoomBy, syncLevelFromScale } from "./zoom";
 
 type PointerLikeEvent = MouseEvent | TouchEvent;
 
@@ -152,6 +152,7 @@ export function pinchZoom(e: TouchEvent, scope = globalScope): void {
   scope.ox -= Math.round(xx * (newScale - oldScale));
   scope.oy -= Math.round(yy * (newScale - oldScale));
   syncPanOrigin(scope);
+  syncLevelFromScale();
 
   gridUpdateSet(true);
   updateSimulationSet(true);
@@ -384,6 +385,7 @@ export function onCanvasWheel(event: WheelEvent): void {
   }
   const direction = deltaY > 0 ? 1 : -1;
   zoomBy(direction);
+  syncLevelFromScale();
   updateCanvasSet(true);
   gridUpdateSet(true);
 

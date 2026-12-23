@@ -19,7 +19,7 @@ import { saveOffline } from "../data/project";
 import undo from "../data/undo";
 import redo from "../data/redo";
 import { selectAll } from "../events";
-import { ZoomIn, ZoomOut } from "./zoom";
+import { ZoomIn, ZoomOut, syncLevelFromScale } from "./zoom";
 
 type SelectedLike = {
   keyDown?: (key: string) => void;
@@ -115,6 +115,7 @@ export function handleSimulatorKeyDown(e: KeyboardEvent): void {
     ) {
       e.preventDefault();
       ZoomIn();
+      syncLevelFromScale();
     }
     // zoom out (-)
     if (
@@ -123,6 +124,7 @@ export function handleSimulatorKeyDown(e: KeyboardEvent): void {
     ) {
       e.preventDefault();
       ZoomOut();
+      syncLevelFromScale();
     }
   }
 
