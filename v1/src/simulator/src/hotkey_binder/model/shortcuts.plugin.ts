@@ -1,5 +1,22 @@
 import { ShortcutOptions, ShortcutBinding, ModifierState } from "./model.types";
 
+export const PUNCTUATION_KEY_CODES: Record<number, string> = {
+  59: ";", // Firefox
+  61: "=", // Firefox
+  173: "-", // Firefox
+  186: ";",
+  187: "=",
+  188: ",",
+  189: "-",
+  190: ".",
+  191: "/",
+  192: "`",
+  219: "[",
+  220: "\\",
+  221: "]",
+  222: "'",
+};
+
 export const shortcut = {
   all_shortcuts: {} as Record<string, ShortcutBinding>,
 
@@ -144,12 +161,7 @@ export const shortcut = {
 
   getCharacterFromKeyCode: function (e: KeyboardEvent): string {
     const code = e.keyCode || e.which;
-    let character = String.fromCharCode(code).toLowerCase();
-
-    if (code === 188) character = ",";
-    if (code === 190) character = ".";
-
-    return character;
+    return PUNCTUATION_KEY_CODES[code] ?? String.fromCharCode(code).toLowerCase();
   },
 
   checkKeysMatch: function (
@@ -259,10 +271,20 @@ export const shortcut = {
       "\\": "|",
     };
 
+    const legacy_unshifted: Record<string, string> = {
+      "-": "_",
+      ".": ">",
+      "`": "~",
+    };
+
     if (character === key) {
+      return true;
+    } else if (character === "-" && key === "\u00ad") {
       return true;
     } else if (shift_nums[character] && e.shiftKey) {
       return shift_nums[character] === key;
+    } else if (!e.shiftKey && legacy_unshifted[character]) {
+      return legacy_unshifted[character] === key;
     }
 
     return false;
