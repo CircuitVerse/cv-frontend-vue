@@ -95,7 +95,7 @@
                     <div v-if="hasClockTime">
                         Time:
                         <input
-                            v-model="timePeriod"
+                            v-model.lazy="timePeriod"
                             class="objectPropertyAttributeEmbed embed-time-input"
                             min="50"
                             type="number"
@@ -228,6 +228,9 @@ watch(timePeriod, (val) => {
     } else {
         if (val < 50) val = 50
         changeClockTime(val)
+        if (Number(val) !== simulationArea.timePeriod) {
+            timePeriod.value = simulationArea.timePeriod
+        }
     }
 })
 
