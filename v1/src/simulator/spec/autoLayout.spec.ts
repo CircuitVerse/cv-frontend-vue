@@ -85,78 +85,36 @@ vi.mock("codemirror-editor-vue3", () => ({
   defineSimpleMode: vi.fn(),
 }));
 
+// Use the real bundled ELK engine in-process (ignoring workerFactory, which cannot
+// spawn Web Workers in jsdom) so tests exercise real layout and routing behavior.
 vi.mock("elkjs/lib/elk-worker.min.js?worker", () => ({
-  default: class FakeELKWorker {},
+  default: class UnusedWorker {},
 }));
 
-vi.mock("elkjs/lib/elk-api.js", () => ({
-  default: class FakeELK {
-    async layout(graph: any) {
-      const children: any[] = graph.children || [];
-      const edges: any[] = graph.edges || [];
-      const snap10 = (v: number) => Math.round(v / 10) * 10;
-      const regularChildren = children.filter(
-        (child) => child.layoutOptions?.["elk.hypernode"] !== "true",
-      );
-      const junctions = children.filter(
-        (child) => child.layoutOptions?.["elk.hypernode"] === "true",
-      );
+vi.mock("elkjs/lib/elk-api.js", async () => {
+  const { default: BundledELK } = await import("elkjs/lib/elk.bundled.js");
+  return {
+    default: class RealTestELK {
+      private inner: any;
+      private options?: { algorithms?: string[] };
 
-      const endpointPos = new Map<string, { x: number; y: number }>();
-      regularChildren.forEach((child, idx) => {
-        child.x = 40 + idx * 140;
-        child.y = 40 + (idx % 2) * 80;
-        endpointPos.set(child.id, { x: child.x, y: child.y });
-        for (const port of child.ports || []) {
-          endpointPos.set(port.id, {
-            x: child.x + (port.x || 0),
-            y: child.y + (port.y || 0),
-          });
-        }
-      });
-
-      for (const junction of junctions) {
-        const pts: Array<{ x: number; y: number }> = [];
-        for (const edge of edges) {
-          const src = edge.sources?.[0];
-          const tgt = edge.targets?.[0];
-          if (src === junction.id && endpointPos.has(tgt)) pts.push(endpointPos.get(tgt)!);
-          if (tgt === junction.id && endpointPos.has(src)) pts.push(endpointPos.get(src)!);
-        }
-        junction.x = pts.length > 0 ? snap10(pts.reduce((s, p) => s + p.x, 0) / pts.length) : 40;
-        junction.y = pts.length > 0 ? snap10(pts.reduce((s, p) => s + p.y, 0) / pts.length) : 40;
-        endpointPos.set(junction.id, { x: junction.x, y: junction.y });
+      constructor(options?: { algorithms?: string[] }) {
+        this.options = options?.algorithms ? { algorithms: options.algorithms } : undefined;
       }
 
-      const routedEdges = edges.map((edge: any) => {
-        const startPoint = endpointPos.get(edge.sources?.[0]);
-        const endPoint = endpointPos.get(edge.targets?.[0]);
-        if (!startPoint || !endPoint) return edge;
-        const bendPoints: Array<{ x: number; y: number }> = [];
-        if (
-          Math.abs(startPoint.x - endPoint.x) >= 0.001 &&
-          Math.abs(startPoint.y - endPoint.y) >= 0.001
-        ) {
-          const midX = snap10((startPoint.x + endPoint.x) / 2);
-          bendPoints.push({ x: midX, y: startPoint.y }, { x: midX, y: endPoint.y });
+      async layout(graph: any, ...rest: any[]) {
+        const hadFakeTimers = vi.isFakeTimers();
+        if (hadFakeTimers) vi.useRealTimers();
+        try {
+          this.inner ??= new BundledELK(this.options);
+          return await this.inner.layout(graph, ...rest);
+        } finally {
+          if (hadFakeTimers) vi.useFakeTimers();
         }
-        return {
-          ...edge,
-          sections: [
-            {
-              id: `${edge.id}_s0`,
-              startPoint: { ...startPoint },
-              endPoint: { ...endPoint },
-              bendPoints,
-            },
-          ],
-        };
-      });
-
-      return { ...graph, children, edges: routedEdges };
-    }
-  },
-}));
+      }
+    },
+  };
+});
 
 function getScopeInstances(scope: any) {
   return circuitElementList.flatMap((typeName) => scope[typeName] ?? []);
@@ -220,6 +178,12 @@ describe("Full Beautify Centroid Preservation", () => {
       attachTo: elem,
     });
     setup();
+    if (simulationArea.context) {
+      const ctx = simulationArea.context as any;
+      ctx.measureText ??= (text: string) => ({ width: text.length * 8 });
+      ctx.bezierCurveTo ??= vi.fn();
+      ctx.quadraticCurveTo ??= vi.fn();
+    }
   });
 
   test("computeCircuitCentroid handles empty, invalid, single, and rotated bounds", () => {
@@ -461,6 +425,33 @@ describe("Full Beautify Centroid Preservation", () => {
     expect(scopeList.concurrent_tab_id).toBeDefined();
     expect(scopeList[startId]).toBeDefined();
     switchCircuit("concurrent_tab_id");
+  });
+
+  test("generateElkLayout separates overlapping gates in a feedback loop with real ELK", async () => {
+    const g1 = makeFakeInstance();
+    const g2 = makeFakeInstance();
+    const instanceMap = new Map<string, ComponentInstance>([
+      ["g1", g1 as any],
+      ["g2", g2 as any],
+    ]);
+    const components: CanonicalComponent[] = [
+      { id: "g1", type: "AndGate", label: "", properties: { propagationDelay: 0 } },
+      { id: "g2", type: "AndGate", label: "", properties: { propagationDelay: 0 } },
+    ];
+    const nets: CanonicalNet[] = [
+      { id: "n1", bitWidth: 1, connections: ["g1.output1", "g2.inp_0"] },
+      { id: "n2", bitWidth: 1, connections: ["g2.output1", "g1.inp_0"] },
+    ];
+
+    const layout = await generateElkLayout(components, nets, instanceMap);
+    const p1 = layout.g1 as CanonicalComponentPosition;
+    const p2 = layout.g2 as CanonicalComponentPosition;
+
+    expect(Math.abs(p1.x % 10)).toBe(0);
+    expect(Math.abs(p1.y % 10)).toBe(0);
+    expect(Math.abs(p2.x % 10)).toBe(0);
+    expect(Math.abs(p2.y % 10)).toBe(0);
+    expect(Math.abs(p1.x - p2.x) >= 40 || Math.abs(p1.y - p2.y) >= 40).toBe(true);
   });
 
   test("buildIntermediateNodes prunes collinear degree-two bends accurately", () => {
