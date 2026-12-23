@@ -30,7 +30,7 @@
                 <v-btn class="messageBtn exportBtn" block @click="onDownload()">
                     {{ $t('simulator.export.download_btn') }}
                 </v-btn>
-                <v-btn class="messageBtn exportBtn" block @click="onCopy()">
+                <v-btn class="messageBtn exportBtn" block :disabled="!previewCode" @click="onCopy()">
                     {{ $t('simulator.export.copy_btn') }}
                 </v-btn>
             </v-card-actions>
@@ -107,7 +107,7 @@ function onDownload() {
 }
 
 function onCopy() {
-    if (exportError.value) return
+    if (exportError.value || !previewCode.value) return
     if (!copyToClipboard(previewCode.value)) {
         useActions().showMessage(t('simulator.export.copy_error'), 'error')
         return

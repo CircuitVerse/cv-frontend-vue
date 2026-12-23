@@ -17,6 +17,7 @@ vi.mock("#/simulator/src/data/canonical", () => ({
 import ExportProject from "#/components/DialogBox/ExportProject.vue";
 import ExportVerilog from "#/components/DialogBox/ExportVerilog.vue";
 import i18n from "#/locales/i18n";
+import { canonicaliseProject } from "#/simulator/src/data/canonical";
 import { verilog } from "#/simulator/src/verilog";
 import { useState } from "#/store/SimulatorStore/state";
 import { errorDetectedGet, errorDetectedSet } from "#/simulator/src/engine";
@@ -127,6 +128,49 @@ describe("Export dialog clipboard copy handling (v1)", () => {
       expect(state.dialogBox.export_project_dialog).toBe(false);
       expect(state.errorMessages).toHaveLength(0);
       expect(state.successMessages).toEqual([i18n.global.t("simulator.export.copy_success")]);
+    });
+
+    test("disables copy and skips clipboard call while export preview is empty", async () => {
+      document.execCommand = vi.fn(() => true);
+      let resolveExport!: (value: {
+        formatVersion: "v1";
+        canonicalHash: string;
+        projectMetadata: Record<string, never>;
+        circuits: Record<string, never>;
+      }) => void;
+      vi.mocked(canonicaliseProject).mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveExport = resolve as typeof resolveExport;
+        }) as ReturnType<typeof canonicaliseProject>,
+      );
+
+      const wrapper = mount(ExportProject, {
+        global: { plugins: [i18n], stubs: vuetifyStubs },
+      });
+      await nextTick();
+      const state = useState();
+      state.dialogBox.export_project_dialog = true;
+
+      const copyBtn = findCopyButton(wrapper);
+      expect(copyBtn.attributes("disabled")).toBeDefined();
+
+      await copyBtn.trigger("click");
+      expect(document.execCommand).not.toHaveBeenCalled();
+      expect(state.dialogBox.export_project_dialog).toBe(true);
+      expect(state.successMessages).toHaveLength(0);
+      expect(state.errorMessages).toHaveLength(0);
+
+      resolveExport({
+        formatVersion: "v1",
+        canonicalHash: "",
+        projectMetadata: {},
+        circuits: {},
+      });
+      await Promise.resolve();
+      await nextTick();
+      await Promise.resolve();
+      await nextTick();
+      expect(copyBtn.attributes("disabled")).toBeUndefined();
     });
   });
 
