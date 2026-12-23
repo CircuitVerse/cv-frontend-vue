@@ -530,7 +530,7 @@ describe("Full Beautify Centroid Preservation", () => {
     expect(routing.n1.connections.length).toBeGreaterThanOrEqual(1);
   });
 
-  test("hotkey migration sets conflicting default to empty string and applies Mac defaults", () => {
+  test("hotkey sync preserves existing bindings, adds missing Mac defaults, and leaves conflicts unbound", () => {
     const originalUserAgent = navigator.userAgent;
     const targetProto = Object.getPrototypeOf(localStorage);
     const hadProtoGet = typeof targetProto.get === "function";
@@ -555,12 +555,17 @@ describe("Full Beautify Centroid Preservation", () => {
         "userKeys",
         JSON.stringify({
           "Save Online": "Meta + Shift + B",
+          "Save Offline": "Ctrl + Alt + S",
         }),
       );
       checkUpdate();
       const migrated = JSON.parse(localStorage.getItem("userKeys") || "{}");
+      // Existing user binding is preserved rather than overwritten during sync.
+      expect(migrated["Save Offline"]).toBe("Ctrl + Alt + S");
+      // Missing shortcut receives the platform-adjusted Mac default.
+      expect(migrated["Open Offline"]).toBe("Meta + O");
+      // Conflicting missing default is stored explicitly as unbound.
       expect(migrated["Beautify Circuit"]).toBe("");
-      expect(migrated["Save Offline"]).toBe("Meta + Alt + S");
       expect(() => addKeys("user")).not.toThrow();
     } finally {
       Object.defineProperty(navigator, "userAgent", {
