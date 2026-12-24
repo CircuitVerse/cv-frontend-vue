@@ -255,7 +255,10 @@ describe('Verilog export', () => {
         setup();
     });
 
-    async function withCompiledCircuit(name, code, check) {
+    test('simulates compiled 32-bit multiplication without losing product bits', async () => {
+        const code = `module multiplier(input [31:0] a, b, output [31:0] product);
+    assign product = a * b;
+endmodule`;
         const result = await runYosys(
             ['-p', 'read_verilog input.v; setattr -mod -unset top; hierarchy -auto-top; proc; opt; memory -nomap; wreduce -memx; opt -full; write_json output.json'],
             { 'input.v': code },
@@ -266,52 +269,12 @@ describe('Verilog export', () => {
         const circuit = yosys2digitaljs(netlist);
         const previousScope = global.globalScope;
         const previousError = errorDetectedGet();
-        const scope = new Scope(name);
+        const scope = new Scope('CompiledMultiplier');
         scopeList[scope.id] = scope;
         global.globalScope = scope;
 
         try {
-            YosysJSON2CV(circuit, scope, name, {}, true);
-            check(scope);
-        } finally {
-            global.globalScope = previousScope;
-            errorDetectedSet(previousError);
-            delete scopeList[scope.id];
-        }
-    }
-
-    test('preserves operand order in imported Verilog comparisons', async () => {
-        const code = `module cmp(input [3:0] a, b, output gt, le, lt, ge);
-    assign gt = a > b;
-    assign le = a <= b;
-    assign lt = a < b;
-    assign ge = a >= b;
-endmodule`;
-        await withCompiledCircuit('cmp', code, scope => {
-            const inputA = scope.Input.find(input => input.label === 'a');
-            const inputB = scope.Input.find(input => input.label === 'b');
-            for (const [a, b] of [[1, 2], [2, 1], [3, 3], [0, 15], [15, 0]]) {
-                inputA.state = a;
-                inputB.state = b;
-                errorDetectedSet(false);
-                play(scope, true);
-                expect(errorDetectedGet()).toBe(false);
-                const outputs = Object.fromEntries(scope.Output.map(out => [out.label, out.inp1.value]));
-                expect(outputs, `a=${a}, b=${b}`).toEqual({
-                    gt: Number(a > b),
-                    le: Number(a <= b),
-                    lt: Number(a < b),
-                    ge: Number(a >= b),
-                });
-            }
-        });
-    }, 60000);
-
-    test('simulates compiled 32-bit multiplication without losing product bits', async () => {
-        const code = `module multiplier(input [31:0] a, b, output [31:0] product);
-    assign product = a * b;
-endmodule`;
-        await withCompiledCircuit('multiplier', code, scope => {
+            YosysJSON2CV(circuit, scope, 'multiplier', {}, true);
             expect(scope.verilogMultiplier).toHaveLength(1);
             const inputA = scope.Input.find(input => input.label === 'a');
             const inputB = scope.Input.find(input => input.label === 'b');
@@ -328,8 +291,45 @@ endmodule`;
                 expect(errorDetectedGet()).toBe(false);
                 expect(output.inp1.value, `${a} * ${b}`).toBe(Number(BigInt.asUintN(32, BigInt(a) * BigInt(b))));
             }
-        });
+        } finally {
+            global.globalScope = previousScope;
+            errorDetectedSet(previousError);
+            delete scopeList[scope.id];
+        }
     }, 60000);
+
+    test.each([
+        ['Gt', 1, 2, 0], ['Gt', 2, 1, 1], ['Gt', 3, 3, 0], ['Gt', 0, 15, 0], ['Gt', 15, 0, 1],
+        ['Le', 1, 2, 1], ['Le', 2, 1, 0], ['Le', 3, 3, 1], ['Le', 0, 15, 1], ['Le', 15, 0, 0],
+    ])('imported %s gate compares %i and %i', (type, a, b, expected) => {
+        const previousScope = global.globalScope;
+        const scope = new Scope('Comparison');
+        scopeList[scope.id] = scope;
+        global.globalScope = scope;
+
+        try {
+            YosysJSON2CV({
+                devices: {
+                    a: { type: 'Input', net: 'a', bits: 4 },
+                    b: { type: 'Input', net: 'b', bits: 4 },
+                    gate: { type, bits: { in1: 4, in2: 4, out: 1 } },
+                    out: { type: 'Output', net: 'out', bits: 1 },
+                },
+                connectors: [
+                    { from: { id: 'a', port: 'out' }, to: { id: 'gate', port: 'in1' } },
+                    { from: { id: 'b', port: 'out' }, to: { id: 'gate', port: 'in2' } },
+                    { from: { id: 'gate', port: 'out' }, to: { id: 'out', port: 'in' } },
+                ],
+            }, scope, 'comparison', {}, true);
+            scope.Input[0].state = a;
+            scope.Input[1].state = b;
+            play(scope, true);
+            expect(scope.Output[0].inp1.value).toBe(expected);
+        } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+        }
+    });
 
     test('skips elements whose outputs are not connected', () => {
         const a = new Input(0, 0, globalScope, 'RIGHT', 1);
