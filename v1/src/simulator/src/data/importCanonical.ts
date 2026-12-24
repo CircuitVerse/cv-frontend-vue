@@ -20,6 +20,7 @@ import type {
   CanonicalNet,
   ComponentInstance,
   RoutingEndpoint,
+  SubcircuitSymbol,
 } from "../types/canonical.types";
 import { updateSimulationSet, updateCanvasSet, gridUpdateSet, scheduleUpdate } from "../engine";
 import Node from "../node";
@@ -41,6 +42,16 @@ export type ImportResult = {
   success: boolean;
   imported: number;
   errors: string[];
+};
+
+export type PreservedSubcircuitLayout = {
+  subcircuitSymbol?: SubcircuitSymbol;
+  subcircuitMetadata?: Map<string, NonNullable<CanonicalComponentPosition["subcircuitMetadata"]>>;
+};
+
+export type ImportOptions = {
+  targetCentroids?: Map<number, { x: number; y: number }>;
+  preservedSubcircuitLayouts?: Map<number, PreservedSubcircuitLayout>;
 };
 
 function errorMessage(error: unknown): string {
@@ -389,17 +400,7 @@ async function verifyRoundTrip(
   originalChildHashes?: Map<number, string>,
 ): Promise<boolean> {
   const reExported = await canonicaliseScope(scope, originalChildHashes);
-  const match = reExported.canonicalHash === expectedScope.canonicalHash;
-
-  const header =
-    "[importCanonical] Round-trip check\n" +
-    `  scopeId:       ${String(scope.id)}\n` +
-    `  expected hash: ${expectedScope.canonicalHash}\n` +
-    `  actual hash:   ${reExported.canonicalHash}\n` +
-    `  result:        ${match ? "PASS" : "FAIL"}`;
-
-  console.log(header);
-  return match;
+  return reExported.canonicalHash === expectedScope.canonicalHash;
 }
 
 /** Imports a single circuit's components, wiring, default state, and metadata into the given scope. */
@@ -408,6 +409,8 @@ async function importSingleScope(
   scope: Scope,
   scopeMap: Map<number, Scope>,
   originalChildHashes?: Map<number, string>,
+  targetCentroid?: { x: number; y: number },
+  preservedSubcircuitLayout?: PreservedSubcircuitLayout,
 ): Promise<string[]> {
   const { components, nets } = circuitData.netlist;
   let layout: CanonicalLayout | undefined = circuitData.layout;
@@ -421,9 +424,18 @@ async function importSingleScope(
   if (layout === undefined) {
     try {
       const { generateElkLayout } = await import("./autoLayout");
-      layout = await generateElkLayout(components, nets, instanceMap);
+      layout = await generateElkLayout(components, nets, instanceMap, targetCentroid);
     } catch (err) {
       return [`Auto layout failed: ${errorMessage(err)}`];
+    }
+    if (preservedSubcircuitLayout?.subcircuitSymbol) {
+      layout.subcircuitSymbol = { ...preservedSubcircuitLayout.subcircuitSymbol };
+    }
+    if (preservedSubcircuitLayout?.subcircuitMetadata) {
+      for (const [compId, metadata] of preservedSubcircuitLayout.subcircuitMetadata) {
+        const instance = instanceMap.get(compId);
+        if (instance) Reflect.set(instance, "subcircuitMetadata", { ...metadata });
+      }
     }
   }
 
@@ -486,7 +498,10 @@ function computeImportOrder(circuits: Record<string, CanonicalScope>): number[] 
   return topologicalOrder;
 }
 
-export async function importCanonical(project: unknown): Promise<ImportResult> {
+export async function importCanonical(
+  project: unknown,
+  options?: ImportOptions,
+): Promise<ImportResult> {
   const results: ImportResult = { success: false, imported: 0, errors: [] };
 
   const validation = validateCanonicalJson(project);
@@ -536,6 +551,8 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
       currentScope,
       scopeMap,
       originalChildHashes,
+      options?.targetCentroids?.get(canonicalId),
+      options?.preservedSubcircuitLayouts?.get(canonicalId),
     );
     if (importErrors.length === 0) {
       results.imported++;
@@ -550,12 +567,6 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
     try {
       const projectResult = await canonicaliseProject(Array.from(scopeMap.values()));
       const match = projectResult.canonicalHash === json.canonicalHash;
-      console.log(
-        `[importCanonical] Project Round-trip check\n` +
-          `  Expected project hash: ${json.canonicalHash}\n` +
-          `  Actual project hash:   ${projectResult.canonicalHash}\n` +
-          `  Result:                ${match ? "PASS" : "FAIL"}`,
-      );
       if (!match) {
         results.errors.push(
           `Project round-trip hash mismatch. Expected: ${json.canonicalHash}, got: ${projectResult.canonicalHash}`,

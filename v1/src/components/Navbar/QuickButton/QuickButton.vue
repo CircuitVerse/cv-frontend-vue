@@ -55,12 +55,25 @@
         <i style="color: #ddd" class="fas fa-expand-arrows-alt"></i>
       </button>
     </div>
+    <div>
+      <button
+        id="quick-btn-beautify"
+        type="button"
+        class="quick-btn-beautify"
+        title="Beautify Circuit (Ctrl+Shift+B)"
+        :aria-label="t('simulator.nav.tools.beautify_circuit')"
+        @click="beautifyCircuitAction"
+      >
+        <i class="fas fa-wand-magic-sparkles" aria-hidden="true"></i>
+      </button>
+    </div>
     <ZoomControls />
   </div>
   <div id="exitView"></div>
 </template>
 
 <script lang="ts" setup>
+import { useI18n } from "vue-i18n";
 import ZoomControls from "./ZoomControls.vue";
 import {
   saveOnline,
@@ -71,7 +84,10 @@ import {
   undoit,
   redoit,
   view,
+  beautifyCircuitAction,
 } from "./QuickButton";
+
+const { t } = useI18n();
 
 function dragover(): void {
   const quickBtn: HTMLElement | null = document.querySelector(".quick-btn");
@@ -182,6 +198,22 @@ function dragover(): void {
 
 .quick-btn-view {
   color: white;
+}
+
+.quick-btn-beautify {
+  background: transparent;
+  border: none;
+  color: #ddd;
+  font-size: 14px;
+  cursor: pointer;
+  line-height: 1;
+  padding: 0 2px;
+  transition: color 0.15s ease, transform 0.15s ease;
+}
+
+.quick-btn-beautify:hover {
+  color: #fff;
+  transform: scale(1.1);
 }
 
 .zoom-slider {
@@ -296,6 +328,10 @@ input[type="range"]::-webkit-slider-thumb {
 
   .quick-btn-view {
     font-size: 1.25rem;
+  }
+
+  .quick-btn-beautify {
+    font-size: 1.15rem;
   }
 }
 </style>
