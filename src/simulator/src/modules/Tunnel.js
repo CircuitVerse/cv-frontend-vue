@@ -102,7 +102,16 @@ export default class Tunnel extends CircuitElement {
             if (tunnel !== this) tunnel.checked = true
         }
     }
+    removePropagation() {
+        for (const tunnel of this.scope.tunnelList[this.identifier]) {
+            tunnel.checked = false
 
+            if (tunnel.inp1.value !== undefined) {
+                tunnel.inp1.value = undefined
+                simulationArea.simulationQueue.add(tunnel.inp1)
+            }
+        }
+    }
     /**
      * @memberof Tunnel
      * function to set tunnel value
