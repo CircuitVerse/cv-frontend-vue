@@ -208,7 +208,18 @@ async function triggerBeautifyCircuit() {
 
     // Preserve scope symbol, annotations, component-level subcircuitMetadata, and
     // dangling wire stubs (< 2 ports) before clearing activeCircuit.layout.
-    const savedSubcircuitSymbol = savedScopeState.get(activeCircuitId)?.subcircuitSymbol;
+    const scopeSymbol = savedScopeState.get(activeCircuitId)?.subcircuitSymbol;
+    const savedSubcircuitSymbol =
+      originalLayout?.subcircuitSymbol ??
+      (scopeSymbol
+        ? {
+            width: scopeSymbol.width,
+            height: scopeSymbol.height,
+            titleX: scopeSymbol.title_x,
+            titleY: scopeSymbol.title_y,
+            titleEnabled: scopeSymbol.titleEnabled,
+          }
+        : undefined);
     const savedAnnotations = originalLayout?.annotations ?? [];
     const savedSubcircuitMetadata = new Map();
     if (originalLayout) {
@@ -241,26 +252,36 @@ async function triggerBeautifyCircuit() {
 
     activeCircuit.layout = undefined;
     importStarted = true;
-    const importOptions = originalCentroid
-      ? { targetCentroids: new Map([[Number(activeCircuitId), originalCentroid]]) }
-      : undefined;
-    const result = await importCanonical(project, importOptions);
+    const importOptions = {};
+    if (originalCentroid) {
+      importOptions.targetCentroids = new Map([[Number(activeCircuitId), originalCentroid]]);
+    }
+    if (savedSubcircuitSymbol || savedSubcircuitMetadata.size > 0) {
+      importOptions.preservedSubcircuitLayouts = new Map([
+        [
+          Number(activeCircuitId),
+          {
+            subcircuitSymbol: savedSubcircuitSymbol,
+            subcircuitMetadata:
+              savedSubcircuitMetadata.size > 0 ? savedSubcircuitMetadata : undefined,
+          },
+        ],
+      ]);
+    }
+    const result = await importCanonical(
+      project,
+      Object.keys(importOptions).length > 0 ? importOptions : undefined,
+    );
     if (!result.success) throw new Error(result.errors.join("\n"));
     committedScopes = new Map(Object.entries(getScopeList()));
 
-    // Restore Scope-shaped subcircuit layout after import.
-    if (savedSubcircuitSymbol) {
-      const rebuiltActive = getScopeList()[activeCircuitId];
-      if (rebuiltActive) {
-        rebuiltActive.layout = { ...savedSubcircuitSymbol };
-      }
-    }
-
-    // Restore locked component positions, component-level subcircuitMetadata,
-    // and dangling wire stubs for every scope this operation still owns.
+    // Restore locked component positions and dangling wire stubs for every
+    // scope this operation still owns. Subcircuit symbol and component-level
+    // subcircuitMetadata are applied inside importCanonical before parent
+    // SubCircuit instances snapshot this scope.
     let registryChanged = false;
     const scopesToMap = new Set(lockedByScope.keys());
-    if (savedSubcircuitMetadata.size > 0 || danglingStubs.length > 0) {
+    if (danglingStubs.length > 0) {
       scopesToMap.add(activeCircuitId);
     }
     for (const scopeId of scopesToMap) {
@@ -290,10 +311,6 @@ async function triggerBeautifyCircuit() {
       }
 
       if (scopeId === activeCircuitId) {
-        for (const [canonicalId, metadata] of savedSubcircuitMetadata) {
-          const comp = instanceMap.get(canonicalId);
-          if (comp) Reflect.set(comp, "subcircuitMetadata", { ...metadata });
-        }
         for (const { net, routing } of danglingStubs) {
           let dx = 0;
           let dy = 0;

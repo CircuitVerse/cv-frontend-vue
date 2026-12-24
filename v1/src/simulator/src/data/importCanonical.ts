@@ -19,6 +19,7 @@ import type {
   CanonicalNet,
   ComponentInstance,
   RoutingEndpoint,
+  SubcircuitSymbol,
 } from "../types/canonical.types";
 import { updateSimulationSet, updateCanvasSet, gridUpdateSet, scheduleUpdate } from "../engine";
 import Node from "../node";
@@ -42,8 +43,14 @@ export type ImportResult = {
   errors: string[];
 };
 
+export type PreservedSubcircuitLayout = {
+  subcircuitSymbol?: SubcircuitSymbol;
+  subcircuitMetadata?: Map<string, NonNullable<CanonicalComponentPosition["subcircuitMetadata"]>>;
+};
+
 export type ImportOptions = {
   targetCentroids?: Map<number, { x: number; y: number }>;
+  preservedSubcircuitLayouts?: Map<number, PreservedSubcircuitLayout>;
 };
 
 function errorMessage(error: unknown): string {
@@ -402,6 +409,7 @@ async function importSingleScope(
   scopeMap: Map<number, Scope>,
   originalChildHashes?: Map<number, string>,
   targetCentroid?: { x: number; y: number },
+  preservedSubcircuitLayout?: PreservedSubcircuitLayout,
 ): Promise<string[]> {
   const { components, nets } = circuitData.netlist;
   let layout: CanonicalLayout | undefined = circuitData.layout;
@@ -418,6 +426,15 @@ async function importSingleScope(
       layout = await generateElkLayout(components, nets, instanceMap, targetCentroid);
     } catch (err) {
       return [`Auto layout failed: ${errorMessage(err)}`];
+    }
+    if (preservedSubcircuitLayout?.subcircuitSymbol) {
+      layout.subcircuitSymbol = { ...preservedSubcircuitLayout.subcircuitSymbol };
+    }
+    if (preservedSubcircuitLayout?.subcircuitMetadata) {
+      for (const [compId, metadata] of preservedSubcircuitLayout.subcircuitMetadata) {
+        const instance = instanceMap.get(compId);
+        if (instance) Reflect.set(instance, "subcircuitMetadata", { ...metadata });
+      }
     }
   }
 
@@ -534,6 +551,7 @@ export async function importCanonical(
       scopeMap,
       originalChildHashes,
       options?.targetCentroids?.get(canonicalId),
+      options?.preservedSubcircuitLayouts?.get(canonicalId),
     );
     if (importErrors.length === 0) {
       results.imported++;

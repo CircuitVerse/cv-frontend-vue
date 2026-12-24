@@ -16,7 +16,9 @@ import { errorDetectedGet, errorDetectedSet } from "../src/engine";
 import { newCircuit, scopeList, switchCircuit } from "../src/circuit";
 import modules from "../src/modules";
 import Node from "../src/node";
-import { canonicaliseScope } from "../src/data/canonical";
+import { canonicaliseProject, canonicaliseScope } from "../src/data/canonical";
+import { scheduleBackup } from "../src/data/backupCircuit";
+import SubCircuit from "../src/subcircuit";
 import {
   buildIntermediateNodes,
   computeCircuitCentroid,
@@ -399,6 +401,82 @@ describe("Full Beautify Centroid Preservation", () => {
     const afterHash = (await canonicaliseScope(rebuiltScope)).canonicalHash;
     expect(afterHash).toBe(hashWithExtras);
     expect(beforeHash).toBeDefined();
+  }, 30000);
+
+  test("beautifyCircuit preserves subcircuit symbol and component metadata in parent tab snapshots", async () => {
+    load(gatesCircuitData);
+    const childScope = (global as any).globalScope;
+    const childId = String(childScope.id);
+    const customLayout = {
+      width: 160,
+      height: 120,
+      title_x: 80,
+      title_y: 16,
+      titleEnabled: false,
+    };
+    childScope.layout = { ...customLayout };
+
+    const button = new (modules as any).Button(200, 200, childScope);
+    button.subcircuitMetadata = {
+      ...button.subcircuitMetadata,
+      showInSubcircuit: true,
+      showLabelInSubcircuit: false,
+      labelDirection: "UP",
+      x: 30,
+      y: 20,
+    };
+    scheduleBackup(childScope);
+
+    const parentScope = newCircuit("ParentTab", "999999", false, false)!;
+    const parentId = String(parentScope.id);
+    new SubCircuit(100, 100, parentScope, childId);
+    switchCircuit(childId);
+
+    const beforeHash = (await canonicaliseProject(Object.values(scopeList))).canonicalHash;
+
+    simulationArea.multipleObjectSelections = [];
+    await logixFunction.beautifyCircuit();
+
+    expect(String((global as any).globalScope.id)).toBe(childId);
+    const rebuiltChild = scopeList[childId];
+    const rebuiltParent = scopeList[parentId];
+    expect(rebuiltChild).toBeDefined();
+    expect(rebuiltParent).toBeDefined();
+    expect(rebuiltChild.layout).toEqual(customLayout);
+    expect(rebuiltParent.SubCircuit).toHaveLength(1);
+
+    const rebuiltSub = rebuiltParent.SubCircuit[0];
+    expect(rebuiltSub.rightDimensionX).toBe(customLayout.width);
+    expect(rebuiltSub.downDimensionY).toBe(customLayout.height);
+    expect(rebuiltSub.data.layout).toEqual(customLayout);
+    expect(rebuiltSub.localScope.layout).toEqual(customLayout);
+
+    const savedBtn = (rebuiltSub.data.Button ?? []).find(
+      (b: any) => b.subcircuitMetadata?.showInSubcircuit === true,
+    );
+    expect(savedBtn).toBeDefined();
+    expect(savedBtn.subcircuitMetadata).toMatchObject({
+      showInSubcircuit: true,
+      showLabelInSubcircuit: false,
+      labelDirection: "UP",
+      x: 30,
+      y: 20,
+    });
+
+    const localBtn = (rebuiltSub.localScope.Button ?? []).find(
+      (b: any) => b.subcircuitMetadata?.showInSubcircuit === true,
+    );
+    expect(localBtn).toBeDefined();
+    expect(localBtn.subcircuitMetadata).toMatchObject({
+      showInSubcircuit: true,
+      showLabelInSubcircuit: false,
+      labelDirection: "UP",
+      x: 30,
+      y: 20,
+    });
+
+    const afterHash = (await canonicaliseProject(Object.values(scopeList))).canonicalHash;
+    expect(afterHash).toBe(beforeHash);
   }, 30000);
 
   test("selecting a component warns without halting simulation", async () => {
