@@ -45,6 +45,7 @@
 <script lang="ts" setup>
 import { onMounted, ref } from 'vue'
 import { useState } from '#/store/SimulatorStore/state'
+import { useActions } from '#/store/SimulatorStore/actions'
 const SimulatorState = useState()
 import Codemirror from 'codemirror-editor-vue3'
 
@@ -60,7 +61,6 @@ import {
     copyToClipboard,
     downloadFile,
     openInNewTab,
-    showError,
     showMessage,
 } from '#/simulator/src/utils'
 import { getProjectName } from '#/simulator/src/data/save'
@@ -88,7 +88,10 @@ function downloadVerilog() {
 }
 function copyClipboard() {
     if (!copyToClipboard(code.value)) {
-        showError('Failed to copy to clipboard. Please try again.')
+        useActions().showMessage(
+            'Failed to copy to clipboard. Please try again.',
+            'error',
+        )
         return
     }
     showMessage('Code has been copied')
@@ -96,7 +99,10 @@ function copyClipboard() {
 }
 function edaPlayground() {
     if (!copyToClipboard(code.value)) {
-        showError('Failed to copy to clipboard. Please try again.')
+        useActions().showMessage(
+            'Failed to copy to clipboard. Please try again.',
+            'error',
+        )
         return
     }
     openInNewTab('https://www.edaplayground.com/x/XZpY')
