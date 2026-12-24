@@ -810,8 +810,9 @@ class verilogGtGate extends verilogMathGate {
             [1]
         )
 
-        this.in1Splitter.inp1.connect(this.alu.inp1)
-        this.in2Splitter.inp1.connect(this.alu.inp2)
+        // ALU mode 7 compares inp1 < inp2, so A > B is B < A.
+        this.in1Splitter.inp1.connect(this.alu.inp2)
+        this.in2Splitter.inp1.connect(this.alu.inp1)
 
         this.constant7.output1.connect(this.alu.controlSignalInput)
         this.alu.output.connect(this.splitter.inp1)
@@ -861,8 +862,9 @@ class verilogLeGate extends verilogMathGate {
         )
         this.notGate = new NotGate(0, 0)
 
-        this.in1Splitter.inp1.connect(this.alu.inp1)
-        this.in2Splitter.inp1.connect(this.alu.inp2)
+        // ALU mode 7 compares inp1 < inp2, so A <= B is !(B < A).
+        this.in1Splitter.inp1.connect(this.alu.inp2)
+        this.in2Splitter.inp1.connect(this.alu.inp1)
 
         this.constant7.output1.connect(this.alu.controlSignalInput)
         this.alu.output.connect(this.splitter.inp1)

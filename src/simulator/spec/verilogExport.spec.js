@@ -255,10 +255,7 @@ describe('Verilog export', () => {
         setup();
     });
 
-    test('simulates compiled 32-bit multiplication without losing product bits', async () => {
-        const code = `module multiplier(input [31:0] a, b, output [31:0] product);
-    assign product = a * b;
-endmodule`;
+    async function withCompiledCircuit(name, code, check) {
         const result = await runYosys(
             ['-p', 'read_verilog input.v; setattr -mod -unset top; hierarchy -auto-top; proc; opt; memory -nomap; wreduce -memx; opt -full; write_json output.json'],
             { 'input.v': code },
@@ -269,12 +266,52 @@ endmodule`;
         const circuit = yosys2digitaljs(netlist);
         const previousScope = global.globalScope;
         const previousError = errorDetectedGet();
-        const scope = new Scope('CompiledMultiplier');
+        const scope = new Scope(name);
         scopeList[scope.id] = scope;
         global.globalScope = scope;
 
         try {
-            YosysJSON2CV(circuit, scope, 'multiplier', {}, true);
+            YosysJSON2CV(circuit, scope, name, {}, true);
+            check(scope);
+        } finally {
+            global.globalScope = previousScope;
+            errorDetectedSet(previousError);
+            delete scopeList[scope.id];
+        }
+    }
+
+    test('preserves operand order in imported Verilog comparisons', async () => {
+        const code = `module cmp(input [3:0] a, b, output gt, le, lt, ge);
+    assign gt = a > b;
+    assign le = a <= b;
+    assign lt = a < b;
+    assign ge = a >= b;
+endmodule`;
+        await withCompiledCircuit('cmp', code, scope => {
+            const inputA = scope.Input.find(input => input.label === 'a');
+            const inputB = scope.Input.find(input => input.label === 'b');
+            for (const [a, b] of [[1, 2], [2, 1], [3, 3], [0, 15], [15, 0]]) {
+                inputA.state = a;
+                inputB.state = b;
+                errorDetectedSet(false);
+                play(scope, true);
+                expect(errorDetectedGet()).toBe(false);
+                const outputs = Object.fromEntries(scope.Output.map(out => [out.label, out.inp1.value]));
+                expect(outputs, `a=${a}, b=${b}`).toEqual({
+                    gt: Number(a > b),
+                    le: Number(a <= b),
+                    lt: Number(a < b),
+                    ge: Number(a >= b),
+                });
+            }
+        });
+    }, 60000);
+
+    test('simulates compiled 32-bit multiplication without losing product bits', async () => {
+        const code = `module multiplier(input [31:0] a, b, output [31:0] product);
+    assign product = a * b;
+endmodule`;
+        await withCompiledCircuit('multiplier', code, scope => {
             expect(scope.verilogMultiplier).toHaveLength(1);
             const inputA = scope.Input.find(input => input.label === 'a');
             const inputB = scope.Input.find(input => input.label === 'b');
@@ -291,11 +328,7 @@ endmodule`;
                 expect(errorDetectedGet()).toBe(false);
                 expect(output.inp1.value, `${a} * ${b}`).toBe(Number(BigInt.asUintN(32, BigInt(a) * BigInt(b))));
             }
-        } finally {
-            global.globalScope = previousScope;
-            errorDetectedSet(previousError);
-            delete scopeList[scope.id];
-        }
+        });
     }, 60000);
 
     test('skips elements whose outputs are not connected', () => {
