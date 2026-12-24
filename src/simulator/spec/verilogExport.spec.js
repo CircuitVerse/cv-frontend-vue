@@ -298,6 +298,39 @@ endmodule`;
         }
     }, 60000);
 
+    test.each([
+        ['Gt', 1, 2, 0], ['Gt', 2, 1, 1], ['Gt', 3, 3, 0], ['Gt', 0, 15, 0], ['Gt', 15, 0, 1],
+        ['Le', 1, 2, 1], ['Le', 2, 1, 0], ['Le', 3, 3, 1], ['Le', 0, 15, 1], ['Le', 15, 0, 0],
+    ])('imported %s gate compares %i and %i', (type, a, b, expected) => {
+        const previousScope = global.globalScope;
+        const scope = new Scope('Comparison');
+        scopeList[scope.id] = scope;
+        global.globalScope = scope;
+
+        try {
+            YosysJSON2CV({
+                devices: {
+                    a: { type: 'Input', net: 'a', bits: 4 },
+                    b: { type: 'Input', net: 'b', bits: 4 },
+                    gate: { type, bits: { in1: 4, in2: 4, out: 1 } },
+                    out: { type: 'Output', net: 'out', bits: 1 },
+                },
+                connectors: [
+                    { from: { id: 'a', port: 'out' }, to: { id: 'gate', port: 'in1' } },
+                    { from: { id: 'b', port: 'out' }, to: { id: 'gate', port: 'in2' } },
+                    { from: { id: 'gate', port: 'out' }, to: { id: 'out', port: 'in' } },
+                ],
+            }, scope, 'comparison', {}, true);
+            scope.Input[0].state = a;
+            scope.Input[1].state = b;
+            play(scope, true);
+            expect(scope.Output[0].inp1.value).toBe(expected);
+        } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+        }
+    });
+
     test('skips elements whose outputs are not connected', () => {
         const a = new Input(0, 0, globalScope, 'RIGHT', 1);
         const b = new Input(0, 50, globalScope, 'RIGHT', 1);
