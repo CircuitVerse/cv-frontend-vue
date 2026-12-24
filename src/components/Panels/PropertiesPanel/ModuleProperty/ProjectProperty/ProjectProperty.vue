@@ -47,8 +47,15 @@
                 name="changeClockEnable"
                 checked
             />
-            <span class="slider"></span
-        ></label>
+            <span class="slider"></span>
+        </label>
+        <button
+            type="button"
+            class="btn btn-xs custom-btn--secondary ms-2"
+            @click="circuitProperty.stepClockCycle"
+        >
+            {{ $t('simulator.panel_body.project_property.step_clock') }}
+        </button>
     </p>
 
     <p>
@@ -116,6 +123,7 @@ import { closeCircuit } from '#/components/helpers/deleteCircuit/DeleteCircuit.v
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { watch } from 'vue'
 import { ref } from 'vue'
+import { circuitProperty } from '#/simulator/src/circuit'
 
 const projectStore = useProjectStore()
 const SimulatorState = <SimulatorStateType>useState()

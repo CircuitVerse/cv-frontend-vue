@@ -115,6 +115,13 @@
                             />
                             <span class="slider"></span>
                         </label>
+                        <button
+                            type="button"
+                            class="btn btn-xs custom-btn--secondary ms-2"
+                            @click="circuitProperty.stepClockCycle"
+                        >
+                            {{ $t('simulator.panel_body.project_property.step_clock') }}
+                        </button>
                     </div>
                 </div>
             </div>

@@ -10,6 +10,9 @@ import i18n from '#/locales/i18n';
 import { routes } from '#/router';
 import vuetify from '#/plugins/vuetify';
 import simulator from '#/pages/simulator.vue';
+import { simulationArea } from '../src/simulationArea';
+import { stepClockCycle } from '../src/utils';
+import plotArea from '../src/plotArea';
 
 vi.mock('codemirror', async (importOriginal) => {
     const actual = await importOriginal();
@@ -101,5 +104,48 @@ describe('Simulator Sequential Element Testing', () => {
     test('T Flip Flop working', () => {
         const result = runAll(testData.TFlipFlop);
         expect(result.summary.passed).toBe(4);
+    });
+
+    test('manual clock step advances two edges while preserving paused state', () => {
+        load(circuitData);
+
+        const clocks = globalScope.Clock;
+        expect(clocks.length).toBeGreaterThan(0);
+
+        const previousClockEnabled = false;
+        simulationArea.clockEnabled = previousClockEnabled;
+        const interval = simulationArea.ClockInterval;
+        const toggleSpy = vi.spyOn(clocks[0], 'toggleState');
+        const cycleSpy = vi.spyOn(plotArea, 'nextCycle');
+
+        stepClockCycle();
+
+        expect(toggleSpy).toHaveBeenCalledTimes(2);
+        expect(cycleSpy).toHaveBeenCalledTimes(1);
+        expect(simulationArea.clockEnabled).toBe(previousClockEnabled);
+        expect(simulationArea.ClockInterval).toBe(interval);
+
+        toggleSpy.mockRestore();
+        cycleSpy.mockRestore();
+    });
+
+    test('manual clock step replaces the automatic interval and restores enabled state', () => {
+        load(circuitData);
+
+        const clocks = globalScope.Clock;
+        expect(clocks.length).toBeGreaterThan(0);
+
+        const previousClockEnabled = true;
+        simulationArea.clockEnabled = previousClockEnabled;
+        const interval = simulationArea.ClockInterval;
+        const toggleSpy = vi.spyOn(clocks[0], 'toggleState');
+
+        stepClockCycle();
+
+        expect(toggleSpy).toHaveBeenCalledTimes(2);
+        expect(simulationArea.clockEnabled).toBe(previousClockEnabled);
+        expect(simulationArea.ClockInterval).not.toBe(interval);
+
+        toggleSpy.mockRestore();
     });
 });
