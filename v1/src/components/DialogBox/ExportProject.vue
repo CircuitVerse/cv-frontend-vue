@@ -52,8 +52,9 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useState } from '#/store/SimulatorStore/state'
 import { useProjectStore } from '#/store/projectStore'
+import { useActions } from '#/store/SimulatorStore/actions'
 import { canonicaliseProject } from '#/simulator/src/data/canonical'
-import { copyToClipboard, downloadFile, showError, showMessage } from '#/simulator/src/utils'
+import { copyToClipboard, downloadFile, showMessage } from '#/simulator/src/utils'
 import { scopeList } from '#/simulator/src/circuit'
 import Codemirror from 'codemirror-editor-vue3'
 import 'codemirror/mode/javascript/javascript.js'
@@ -108,7 +109,7 @@ function onDownload() {
 function onCopy() {
     if (exportError.value) return
     if (!copyToClipboard(previewCode.value)) {
-        showError(t('simulator.export.copy_error'))
+        useActions().showMessage(t('simulator.export.copy_error'), 'error')
         return
     }
     showMessage(t('simulator.export.copy_success'))
