@@ -11,6 +11,8 @@ import verilogPower from '../src/modules/verilogPower';
 import Scope, { scopeList } from '../src/circuit';
 import Input from '../src/modules/Input';
 import ConstantVal from '../src/modules/ConstantVal';
+import { errorDetectedGet, errorDetectedSet } from '../src/engine';
+import { useState } from '#/store/SimulatorStore/state';
 import { simulationArea } from '../src/simulationArea';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
@@ -347,6 +349,10 @@ describe('Simulator Misc-Elements Testing', () => {
     });
 
     describe('ConstantVal value prompt', () => {
+        beforeEach(() => {
+            errorDetectedSet(false);
+        });
+
         afterEach(() => {
             vi.restoreAllMocks();
         });
@@ -357,6 +363,17 @@ describe('Simulator Misc-Elements Testing', () => {
             constant.dblclick();
             expect(constant.state).toBe('101');
             expect(constant.bitWidth).toBe(3);
+        });
+
+        test('keeps the simulation running and shows the error every time', () => {
+            const constant = new ConstantVal(100, 100, new Scope('ConstantPrompt'), 'RIGHT', 3, '101');
+            const state = useState();
+            const before = state.errorMessages.length;
+            vi.spyOn(window, 'prompt').mockReturnValue('abc');
+            constant.dblclick();
+            constant.dblclick();
+            expect(errorDetectedGet()).toBe(false);
+            expect(state.errorMessages.length).toBe(before + 2);
         });
 
         test('accepts a binary value and updates the bit width', () => {
