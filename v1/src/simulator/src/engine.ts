@@ -15,6 +15,8 @@ import { resetup } from "./setup";
 import { verilogModeGet } from "./Verilog2CV";
 import { renderOrder, updateOrder } from "./metadata";
 import ContentionPendingData from "./contention";
+import { getActivePinia } from "pinia";
+import { usePropertiesPanelStore } from "#/store/propertiesPanelStore";
 
 /**
  * Core of the simulation and rendering algorithm.
@@ -239,6 +241,9 @@ export function changeLightMode(val: boolean) {
         miniMap.style.opacity = "1";
       }, 200);
     }
+  }
+  if (getActivePinia()) {
+    usePropertiesPanelStore().lightMode = Boolean(lightMode);
   }
   resetup();
 }
@@ -498,8 +503,7 @@ export function update(scope: Scope | any = globalScope, updateEverything: boole
   simulationArea.hover = undefined;
   // Update wires
   if (wireToBeChecked || updateEverything) {
-    if (wireToBeChecked === 2)
-      wireToBeChecked = 0; // this required due to timing issues
+    if (wireToBeChecked === 2) wireToBeChecked = 0; // this required due to timing issues
     else wireToBeChecked++;
     // WHY IS THIS REQUIRED ???? we are checking inside wire ALSO
     // Idea: we can just call length again instead of doing it during loop.

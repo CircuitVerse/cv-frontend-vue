@@ -9,6 +9,7 @@ import {
 } from '../engine'
 import { updateRestrictedElementsInScope } from '../restrictedElementDiv'
 import { simulationArea } from '../simulationArea'
+import { changeClockEnable } from '../sequential'
 
 import { loadSubCircuit } from '../subcircuit'
 import { scheduleBackup } from './backupCircuit'
@@ -214,7 +215,9 @@ export default function load(data) {
     const { circuit_list } = toRefs(simulatorStore)
 
     if (!data) {
-        setProjectName(__projectName)
+        if (typeof __projectName !== 'undefined') {
+            setProjectName(__projectName)
+        }
         return
     }
 
@@ -265,8 +268,9 @@ export default function load(data) {
 
     // Restore clock
     simulationArea.changeClockTime(data.timePeriod || 500)
-    simulationArea.clockEnabled =
+    changeClockEnable(
         data.clockEnabled === undefined ? true : data.clockEnabled
+    )
 
     if (!embed) {
         showProperties(simulationArea.lastSelected)
