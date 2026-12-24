@@ -44,11 +44,30 @@
                     </div>
                 </template>
             </draggable>
-            <button v-if="!isEmbed()" @click="createNewCircuitScope()">
+            <button
+                v-if="!isEmbed()"
+                :aria-label="$t('simulator.tabs_bar.new_circuit')"
+                :title="$t('simulator.tabs_bar.new_circuit')"
+                @click="createNewCircuitScope()"
+            >
                 &#43;
             </button>
         </div>
-        <button class="tabsbar-toggle" @click="toggleHeight">
+        <button
+            class="tabsbar-toggle"
+            :aria-label="
+                showMaxHeight
+                    ? $t('simulator.tabs_bar.expand_tabs')
+                    : $t('simulator.tabs_bar.collapse_tabs')
+            "
+            :title="
+                showMaxHeight
+                    ? $t('simulator.tabs_bar.expand_tabs')
+                    : $t('simulator.tabs_bar.collapse_tabs')
+            "
+            :aria-expanded="!showMaxHeight"
+            @click="toggleHeight"
+        >
             <i :class="showMaxHeight ? 'fa fa-chevron-down' : 'fa fa-chevron-up'"></i>
         </button>
     </div>
