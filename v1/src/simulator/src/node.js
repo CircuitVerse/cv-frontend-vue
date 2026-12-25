@@ -1036,6 +1036,80 @@ export default class Node {
     }
 }
 
+/** Moves a node and keeps every attached wire orthogonal and selectable. */
+export function moveNodeWithOrthogonalWires(node, leftx, lefty) {
+    const originalPeers = [...node.connections]
+    node.leftx = leftx
+    node.lefty = lefty
+    node.updateRotation()
+
+    for (const peer of [...node.connections]) {
+        const wire = node.scope.wires.find(
+            (candidate) =>
+                (candidate.node1 === node && candidate.node2 === peer) ||
+                (candidate.node2 === node && candidate.node1 === peer)
+        )
+        if (!wire) continue
+
+        const startX = node.absX()
+        const startY = node.absY()
+        const endX = peer.absX()
+        const endY = peer.absY()
+
+        if (startX === endX || startY === endY) {
+            wire.updateData()
+            wire.type = startX === endX ? 'vertical' : 'horizontal'
+            continue
+        }
+
+        const existingWires = node.scope.wires.filter((candidate) => candidate !== wire)
+        const isOccupied = (x, y) =>
+            existingWires.some((candidate) => candidate.checkWithin(x, y))
+        let route = [[endX, startY], [startX, endY]].find(([x, y]) => !isOccupied(x, y))
+        let bendPoints = route ? [route] : undefined
+        for (let offset = 10; !bendPoints && offset <= 1000; offset += 10) {
+            for (const x of [startX + offset, startX - offset]) {
+                const candidate = [[x, startY], [x, endY]]
+                if (!candidate.some(([bendX, bendY]) => isOccupied(bendX, bendY))) {
+                    bendPoints = candidate
+                    break
+                }
+            }
+        }
+        bendPoints ||= [[endX, startY]]
+
+        let previous = node
+        for (const [bendX, bendY] of bendPoints) {
+            const bend = new Node(bendX, bendY, 2, node.scope.root, node.bitWidth)
+            previous.connect(bend)
+            previous = bend
+        }
+        previous.connect(peer)
+
+        // Install the replacement route before removing the old edge. Detach
+        // it directly so a degree-one intermediate endpoint is not deleted.
+        node.connections = node.connections.filter((connection) => connection !== peer)
+        peer.connections = peer.connections.filter((connection) => connection !== node)
+        node.scope.wires = node.scope.wires.filter((candidate) => candidate !== wire)
+    }
+
+    for (const target of originalPeers) {
+        const visited = new Set([node])
+        const pending = [node]
+        while (pending.length > 0 && !visited.has(target)) {
+            const current = pending.shift()
+            for (const connection of current.connections) {
+                if (visited.has(connection)) continue
+                visited.add(connection)
+                pending.push(connection)
+            }
+        }
+        if (!visited.has(target)) {
+            throw new Error('Divider output migration lost an existing connection')
+        }
+    }
+}
+
 /**
  * delay in simulation of the node.
  * @category node

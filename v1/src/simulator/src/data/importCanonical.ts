@@ -23,6 +23,8 @@ import type {
 } from "../types/canonical.types";
 import { updateSimulationSet, updateCanvasSet, gridUpdateSet, scheduleUpdate } from "../engine";
 import Node from "../node";
+import { moveNodeWithOrthogonalWires } from "../node";
+import verilogDivider from "../modules/verilogDivider";
 import SubCircuit from "../subcircuit";
 import plotArea from "../plotArea";
 import { simulationArea } from "../simulationArea";
@@ -45,6 +47,12 @@ export type ImportResult = {
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+async function hashCanonicalChildren(hashes: string[]): Promise<string> {
+  const data = new TextEncoder().encode(JSON.stringify([...hashes].sort()));
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 /** Returns constructor parameters emitted by customSave(). */
@@ -408,6 +416,7 @@ async function importSingleScope(
   scope: Scope,
   scopeMap: Map<number, Scope>,
   originalChildHashes?: Map<number, string>,
+  migrationState: { didMigrate: boolean } = { didMigrate: false },
 ): Promise<string[]> {
   const { components, nets } = circuitData.netlist;
   let layout: CanonicalLayout | undefined = circuitData.layout;
@@ -430,6 +439,24 @@ async function importSingleScope(
   const layoutErrors = applyComponentLayout(instanceMap, layout);
   if (layoutErrors.length > 0) return layoutErrors;
 
+  // Legacy divider layouts saved both output ports at their shared center.
+  // In that format, output width followed the input width; net.bitWidth is a
+  // maximum across connected ports and cannot identify the divider's width.
+  for (const component of components) {
+    const instance = instanceMap.get(component.id);
+    if (!(instance instanceof verilogDivider)) continue;
+    const componentPosition = layout[component.id] as CanonicalComponentPosition | undefined;
+    const portPositions = componentPosition?.portPositions;
+    if (
+      portPositions?.quotient?.y === 0 &&
+      portPositions?.remainder?.y === 0 &&
+      instance.outputBitWidth !== instance.bitWidth
+    ) {
+      instance.setOutputBitWidth(instance.bitWidth);
+      migrationState.didMigrate = true;
+    }
+  }
+
   const annotationErrors = buildAnnotations(scope, layout.annotations);
 
   const wireErrors = wireComponents(instanceMap, nets, layout.intermediateNodes);
@@ -439,14 +466,28 @@ async function importSingleScope(
     ? restoreIntermediateNodes(scope, layout.intermediateNodes, instanceMap, nets)
     : [];
 
+  for (const instance of instanceMap.values()) {
+    if (!(instance instanceof verilogDivider)) continue;
+    if (instance.quotient.lefty === 0 && instance.remainder.lefty === 0) {
+      moveNodeWithOrthogonalWires(instance.quotient, 20, -10);
+      moveNodeWithOrthogonalWires(instance.remainder, 20, 10);
+      migrationState.didMigrate = true;
+    }
+  }
+
   restoreScopeMetadata(scope, circuitData, layout);
 
   const allErrors = [...annotationErrors, ...wireErrors, ...stateErrors, ...routingErrors];
 
   if (allErrors.length === 0) {
-    const hashMatch = await verifyRoundTrip(scope, circuitData, originalChildHashes);
-    if (!hashMatch) {
-      allErrors.push(`Round-trip hash mismatch for scope ${String(scope.id)}`);
+    if (migrationState.didMigrate) {
+      const migrated = await canonicaliseScope(scope, originalChildHashes);
+      originalChildHashes?.set(Number(scope.id), migrated.canonicalHash);
+    } else {
+      const hashMatch = await verifyRoundTrip(scope, circuitData, originalChildHashes);
+      if (!hashMatch) {
+        allErrors.push(`Round-trip hash mismatch for scope ${String(scope.id)}`);
+      }
     }
   }
 
@@ -511,12 +552,21 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
   const scopeMap = new Map<number, Scope>();
 
   const originalChildHashes = new Map<number, string>();
+  const migratedScopes = new Set<number>();
+  let projectWasMigrated = false;
   for (const cid of topologicalOrder) {
     originalChildHashes.set(cid, json.circuits[String(cid)].canonicalHash);
   }
 
   for (const canonicalId of topologicalOrder) {
     const circuitData = json.circuits[String(canonicalId)];
+    const migrationState = {
+      didMigrate: circuitData.netlist.components.some(
+        (component) =>
+          component.type === "SubCircuit" &&
+          migratedScopes.has(Number(getConstructorParams(component.properties)[0])),
+      ),
+    };
 
     const currentScope = newCircuit(
       circuitData.projectMetadata.name,
@@ -536,7 +586,10 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
       currentScope,
       scopeMap,
       originalChildHashes,
+      migrationState,
     );
+    projectWasMigrated ||= migrationState.didMigrate;
+    if (migrationState.didMigrate) migratedScopes.add(canonicalId);
     if (importErrors.length === 0) {
       results.imported++;
     }
@@ -549,10 +602,18 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
   if (results.success) {
     try {
       const projectResult = await canonicaliseProject(Array.from(scopeMap.values()));
-      const match = projectResult.canonicalHash === json.canonicalHash;
+      const childHashesMatch = Array.from(scopeMap.entries()).every(
+        ([id]) => projectResult.circuits[String(id)]?.canonicalHash === originalChildHashes.get(id),
+      );
+      const normalizedProjectHash = await hashCanonicalChildren(
+        Array.from(originalChildHashes.values()),
+      );
+      const expectedProjectHash = projectWasMigrated ? normalizedProjectHash : json.canonicalHash;
+      const match =
+        childHashesMatch && projectResult.canonicalHash === expectedProjectHash;
       console.log(
         `[importCanonical] Project Round-trip check\n` +
-          `  Expected project hash: ${json.canonicalHash}\n` +
+          `  Expected project hash: ${projectWasMigrated ? normalizedProjectHash : json.canonicalHash}\n` +
           `  Actual project hash:   ${projectResult.canonicalHash}\n` +
           `  Result:                ${match ? "PASS" : "FAIL"}`,
       );

@@ -14,7 +14,12 @@ import { changeClockEnable } from '../sequential'
 import { loadSubCircuit } from '../subcircuit'
 import { scheduleBackup } from './backupCircuit'
 import { showProperties } from '../ux'
-import { constructNodeConnections, loadNode, replace } from '../node'
+import {
+    constructNodeConnections,
+    loadNode,
+    moveNodeWithOrthogonalWires,
+    replace,
+} from '../node'
 import { generateId } from '../utils'
 import modules from '../modules'
 import { oppositeDirection } from '../canvasApi'
@@ -44,12 +49,13 @@ function rectifyObjectType(obj) {
  * @category data
  */
 function loadModule(data, scope) {
+    const constructorParameters = data.customData.constructorParamaters || []
     // Create circuit element
     var obj = new modules[rectifyObjectType(data.objectType)](
         data.x,
         data.y,
         scope,
-        ...(data.customData.constructorParamaters || [])
+        ...constructorParameters
     )
     // Sets directions
     obj.label = data.label
@@ -83,6 +89,15 @@ function loadModule(data, scope) {
                 obj[node] = replace(obj[node], n)
             }
         }
+    }
+    // Some older saves stored a stale outputBitWidth parameter while saving
+    // wider output nodes. Keep those connected widths as the configured width
+    // when both saved outputs agree, so a later input resize preserves them.
+    if (
+        obj.objectType === 'verilogDivider' &&
+        obj.quotient.bitWidth === obj.remainder.bitWidth
+    ) {
+        obj.outputBitWidth = obj.quotient.bitWidth
     }
     if (data.subcircuitMetadata)
         obj.subcircuitMetadata = data['subcircuitMetadata']
@@ -140,6 +155,19 @@ export function loadScope(scope, data) {
                     loadModule(data[ML[i]][j], scope)
                 }
             }
+        }
+    }
+    // Route legacy divider outputs only after all module parents and saved
+    // nodes have been restored, so node indices and endpoints stay stable.
+    const dividers = new Set(
+        scope.allNodes
+            .map((node) => node.parent)
+            .filter((parent) => parent.objectType === 'verilogDivider')
+    )
+    for (const divider of dividers) {
+        if (divider.quotient.lefty === 0 && divider.remainder.lefty === 0) {
+            moveNodeWithOrthogonalWires(divider.quotient, 20, -10)
+            moveNodeWithOrthogonalWires(divider.remainder, 20, 10)
         }
     }
     // Update wires according
