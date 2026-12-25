@@ -123,12 +123,7 @@ export function setupUI() {
     document.addEventListener('mousedown', (e) => {
         // Check if mouse is not inside the context menu and menu is visible
         if (
-            !(
-                e.clientX >= ctxPos.x &&
-                e.clientX <= ctxPos.x + ctxEl.offsetWidth &&
-                e.clientY >= ctxPos.y &&
-                e.clientY <= ctxPos.y + ctxEl.offsetHeight
-            ) &&
+            !ctxEl.contains(e.target) &&
             ctxPos.visible &&
             e.which !== 3
         ) {
