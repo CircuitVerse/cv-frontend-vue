@@ -8,6 +8,7 @@ import * as engine from '../src/engine';
 import Input from '../src/modules/Input';
 import DflipFlop from '../src/sequential/DflipFlop';
 import Counter from '../src/modules/Counter';
+import Flag from '../src/modules/Flag';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
 import { createRouter, createWebHistory } from 'vue-router';
@@ -34,6 +35,7 @@ vi.mock('codemirror-editor-vue3', () => ({
 describe('Simulator Sequential Element Testing', () => {
     let pinia;
     let router;
+    let simulatorWrapper;
 
     beforeAll(async () => {
         pinia = createPinia();
@@ -72,7 +74,7 @@ describe('Simulator Sequential Element Testing', () => {
 
         global.globalScope = global.globalScope || {};
 
-        mount(simulator, {
+        simulatorWrapper = mount(simulator, {
             global: {
                 plugins: [pinia, router, i18n, vuetify],
             },
@@ -216,5 +218,61 @@ describe('Simulator Sequential Element Testing', () => {
         play(globalScope, true);
         play(globalScope, true);
         expect(counter.value).toBe(1);
+    });
+
+    test('paused manual stepping keeps waveform timestamps ordered after a timeline reset', () => {
+        load(circuitData);
+
+        const previousClockEnabled = simulationArea.clockEnabled;
+
+        try {
+            plotArea.executionStartTime = plotArea.cycleTime - 100000;
+            plotArea.reset();
+
+            expect(plotArea.executionStartTime).toBe(plotArea.cycleTime);
+
+            const flag = new Flag(0, 0, globalScope);
+            expect(globalScope.Flag).toContain(flag);
+
+            flag.plotValues = [[0, flag.inp1.value]];
+            simulationArea.clockEnabled = false;
+
+            const initialCycleCount = plotArea.cycleCount;
+            stepClockCycle();
+
+            expect(plotArea.cycleCount).toBe(initialCycleCount + 2);
+
+            flag.inp1.value = flag.inp1.value === 0 ? 1 : 0;
+            flag.resolve();
+
+            const timestamps = flag.plotValues.map((sample) => sample[0]);
+            expect(timestamps.length).toBeGreaterThanOrEqual(2);
+            expect(timestamps[0]).toBe(0);
+            expect(timestamps.every((time, index) => index === 0 || time >= timestamps[index - 1])).toBe(true);
+        } finally {
+            simulationArea.clockEnabled = previousClockEnabled;
+        }
+    });
+
+    test('Step button stops Space keydown propagation without preventing activation', () => {
+        const stepButton = simulatorWrapper.findAll('button').find((button) => button.text().trim() === 'Step');
+        expect(stepButton).toBeDefined();
+
+        const windowSpy = vi.fn();
+        window.addEventListener('keydown', windowSpy);
+
+        const event = new KeyboardEvent('keydown', {
+            key: ' ',
+            code: 'Space',
+            keyCode: 32,
+            bubbles: true,
+            cancelable: true,
+        });
+        stepButton.element.dispatchEvent(event);
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(windowSpy).not.toHaveBeenCalled();
+
+        window.removeEventListener('keydown', windowSpy);
     });
 });

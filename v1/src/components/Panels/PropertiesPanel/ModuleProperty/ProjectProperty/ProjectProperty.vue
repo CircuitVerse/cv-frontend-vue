@@ -54,6 +54,7 @@
             type="button"
             class="panelButton btn btn-xs custom-btn--secondary"
             @click="circuitProperty.stepClockCycle"
+            @keydown.space.stop
         >
             {{ $t('simulator.panel_body.project_property.step_clock') }}
         </button>
