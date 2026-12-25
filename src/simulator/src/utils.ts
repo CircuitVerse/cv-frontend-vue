@@ -50,6 +50,41 @@ export function clockTick() {
 }
 
 /**
+ * Advances the circuit by one complete clock cycle: low-to-high, then
+ * high-to-low, propagating the simulation after each edge.
+ */
+export function stepClockCycle() {
+  const scope = (window as any).globalScope;
+  if (!scope) return;
+  if ((window as any).loading) return;
+  if (errorDetectedGet()) return;
+  if (layoutModeGet()) return;
+
+  const clockWasEnabled = simulationArea.clockEnabled;
+  simulationArea.clockEnabled = false;
+
+  try {
+    updateCanvasSet(true);
+
+    scope.clockTick();
+    (plotArea as any).nextCycle();
+    play(scope);
+
+    if (errorDetectedGet()) {
+      scheduleUpdate(0, 20);
+      return;
+    }
+
+    scope.clockTick();
+    (plotArea as any).nextCycle();
+    play(scope);
+    scheduleUpdate(0, 20);
+  } finally {
+    simulationArea.clockEnabled = clockWasEnabled;
+  }
+}
+
+/**
  * Helper function to show error
  */
 export function showError(error: string) {

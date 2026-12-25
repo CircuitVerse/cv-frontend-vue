@@ -1,3 +1,4 @@
+
 <template>
     <p>
         <span>{{ $t('simulator.panel_body.project_property.project') }}</span>
@@ -52,6 +53,14 @@
             />
             <span class="slider"></span
         ></label>
+        <button
+            type="button"
+            class="panelButton btn btn-xs custom-btn--secondary"
+            @click="circuitProperty.stepClockCycle"
+            @keydown.space.stop
+        >
+            {{ $t('simulator.panel_body.project_property.step_clock') }}
+        </button>
     </p>
 
     <p>
@@ -122,7 +131,7 @@ import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { usePropertiesPanelStore } from '#/store/propertiesPanelStore'
 import { watch } from 'vue'
 import { ref } from 'vue'
-import { changeCircuitName } from '#/simulator/src/circuit'
+import { changeCircuitName, circuitProperty } from '#/simulator/src/circuit'
 
 const projectStore = useProjectStore()
 const SimulatorState = <SimulatorStateType>useState()
@@ -201,8 +210,8 @@ type SimulatorStateType = {
 //     // checking if circuit or tab is switched
 //     // setInterval(() => {
 //     //     if (circuitId.value != globalScope.id) {
-//     //         circuitName.value = globalScope.name
-//     //         circuitId.value = globalScope.id
+//     //         circuitName.value = SimulatorState.activeCircuit.name
+//     //         circuitId.value = SimulatorState.activeCircuit.id
 //     //     }
 //     // }, 250)
 //     watch(
@@ -229,7 +238,7 @@ type SimulatorStateType = {
 //         SimulatorState.dialogBox.delete_circuit = true
 //         ifPersistentShow.value = false
 //         messageValue.value =
-//             'At least 2 circuits need to be there in order to delete a circuit.'
+//             'At least 2 circuits need to be there in order todelete a circuit.'
 //         buttonArray.value = [
 //             {
 //                 text: 'Close',

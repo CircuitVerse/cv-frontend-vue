@@ -12,7 +12,7 @@
 import CircuitElement from "./circuitElement";
 import plotArea from "./plotArea";
 import { simulationArea } from "./simulationArea";
-import { stripTags, uniq } from "./utils";
+import { stripTags, uniq, stepClockCycle } from "./utils";
 import { findDimensions, dots } from "./canvasApi";
 import { updateRestrictedElementsList } from "./restrictedElementDiv";
 import { scheduleBackup } from "./data/backupCircuit";
@@ -44,6 +44,7 @@ export const circuitProperty = {
   changeCircuitName,
   deleteCurrentCircuit,
   changeClockEnable,
+  stepClockCycle,
   changeInputSize,
   changeLightMode,
   changeClockTime,
