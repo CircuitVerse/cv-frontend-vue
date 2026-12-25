@@ -48,7 +48,7 @@ var ctxPos = {
 let isFullViewActive = false
 let prevMobileState = null 
 // FUNCTION TO SHOW AND HIDE CONTEXT MENU
-function hideContextMenu() {
+export function hideContextMenu() {
     var el = document.getElementById('contextMenu')
     el.style = 'opacity:0;'
     setTimeout(() => {

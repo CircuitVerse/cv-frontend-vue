@@ -21,7 +21,10 @@
 <script>
 import undo from '../../simulator/src/data/undo'
 import { paste } from '../../simulator/src/events'
-import { deleteSelected } from '../../simulator/src/ux'
+import {
+    deleteSelected,
+    hideContextMenu as hideSimulatorContextMenu,
+} from '../../simulator/src/ux'
 import { createNewCircuitScope } from '../../simulator/src/circuit'
 import logixFunction from '../../simulator/src/data'
 
@@ -39,11 +42,6 @@ export default {
                 'Insert Subcircuit',
                 'Center Focus',
             ],
-            ctxPos: {
-                x: 0,
-                y: 0,
-                visible: false,
-            },
         }
     },
 
@@ -53,12 +51,7 @@ export default {
     },
     methods: {
         hideContextMenu() {
-            var el = document.getElementById('contextMenu')
-            el.style = 'opacity:0;'
-            setTimeout(() => {
-                el.style = 'visibility:hidden;'
-                this.ctxPos.visible = false
-            }, 200) // Hide after 0.2 sec
+            hideSimulatorContextMenu()
         },
         menuItemClicked(event) {
             this.hideContextMenu()
