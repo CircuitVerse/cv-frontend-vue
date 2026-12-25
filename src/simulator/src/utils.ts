@@ -61,27 +61,26 @@ export function stepClockCycle() {
   if (layoutModeGet()) return;
 
   const clockWasEnabled = simulationArea.clockEnabled;
-
-  if (clockWasEnabled && simulationArea.ClockInterval != null) {
-    clearInterval(simulationArea.ClockInterval);
-  }
-
   simulationArea.clockEnabled = false;
 
   try {
     updateCanvasSet(true);
+
     scope.clockTick();
-    play(scope);
-    scope.clockTick();
-    play(scope);
     (plotArea as any).nextCycle();
+    play(scope);
+
+    if (errorDetectedGet()) {
+      scheduleUpdate(0, 20);
+      return;
+    }
+
+    scope.clockTick();
+    (plotArea as any).nextCycle();
+    play(scope);
     scheduleUpdate(0, 20);
   } finally {
     simulationArea.clockEnabled = clockWasEnabled;
-
-    if (clockWasEnabled) {
-      simulationArea.ClockInterval = setInterval(clockTick, simulationArea.timePeriod);
-    }
   }
 }
 

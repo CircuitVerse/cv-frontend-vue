@@ -4,6 +4,10 @@ import circuitData from './circuits/sequential-circuitdata.json';
 import testData from './testData/sequential-testdata.json';
 import { runAll } from '../src/testbench';
 import { play } from '../src/engine';
+import * as engine from '../src/engine';
+import { simulationArea } from '../src/simulationArea';
+import { stepClockCycle } from '../src/utils';
+import plotArea from '../src/plotArea';
 import Input from '../src/modules/Input';
 import DflipFlop from '../src/sequential/DflipFlop';
 import Counter from '../src/modules/Counter';
@@ -105,6 +109,92 @@ describe('Simulator Sequential Element Testing', () => {
     test('T Flip Flop working', () => {
         const result = runAll(testData.TFlipFlop);
         expect(result.summary.passed).toBe(4);
+    });
+
+    test('manual clock step advances two timeline positions while preserving paused state', () => {
+        load(circuitData);
+
+        const clocks = globalScope.Clock;
+        expect(clocks.length).toBeGreaterThan(0);
+
+        const previousClockEnabled = false;
+        simulationArea.clockEnabled = previousClockEnabled;
+        const interval = simulationArea.ClockInterval;
+        const initialCycleCount = plotArea.cycleCount;
+        const toggleSpy = vi.spyOn(clocks[0], 'toggleState');
+        const cycleSpy = vi.spyOn(plotArea, 'nextCycle');
+
+        stepClockCycle();
+
+        expect(toggleSpy).toHaveBeenCalledTimes(2);
+        expect(cycleSpy).toHaveBeenCalledTimes(2);
+        expect(plotArea.cycleCount).toBe(initialCycleCount + 2);
+        expect(simulationArea.clockEnabled).toBe(previousClockEnabled);
+        expect(simulationArea.ClockInterval).toBe(interval);
+
+        toggleSpy.mockRestore();
+        cycleSpy.mockRestore();
+    });
+
+    test('manual clock step stops after the first propagation error', () => {
+        load(circuitData);
+
+        const clocks = globalScope.Clock;
+        expect(clocks.length).toBeGreaterThan(0);
+
+        const previousClockEnabled = true;
+        simulationArea.clockEnabled = previousClockEnabled;
+        engine.errorDetectedSet(false);
+
+        const toggleSpy = vi.spyOn(clocks[0], 'toggleState').mockImplementationOnce(() => {
+            engine.errorDetectedSet(true);
+        });
+
+        stepClockCycle();
+
+        expect(toggleSpy).toHaveBeenCalledTimes(1);
+        expect(simulationArea.clockEnabled).toBe(previousClockEnabled);
+
+        toggleSpy.mockRestore();
+        engine.errorDetectedSet(false);
+    });
+
+    test('manual clock step preserves the automatic timer phase and enabled state', () => {
+        load(circuitData);
+
+        const previousClockEnabled = true;
+        simulationArea.clockEnabled = previousClockEnabled;
+
+        if (simulationArea.ClockInterval != null) {
+            clearInterval(simulationArea.ClockInterval);
+        }
+
+        const clearSpy = vi.spyOn(globalThis, 'clearInterval');
+        const setSpy = vi.spyOn(globalThis, 'setInterval');
+        const automaticTick = vi.fn();
+        simulationArea.timePeriod = 500;
+        const interval = setInterval(automaticTick, simulationArea.timePeriod);
+        simulationArea.ClockInterval = interval;
+
+        clearSpy.mockClear();
+        setSpy.mockClear();
+
+        stepClockCycle();
+
+        expect(clearSpy).not.toHaveBeenCalled();
+        expect(setSpy).not.toHaveBeenCalled();
+        expect(simulationArea.ClockInterval).toBe(interval);
+        expect(simulationArea.clockEnabled).toBe(previousClockEnabled);
+
+        vi.advanceTimersByTime(499);
+        expect(automaticTick).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(automaticTick).toHaveBeenCalledTimes(1);
+
+        clearInterval(interval);
+        simulationArea.ClockInterval = null;
+        clearSpy.mockRestore();
+        setSpy.mockRestore();
     });
 
     test('Counter fed by a flip-flop does not count on a forced reset', () => {

@@ -50,6 +50,13 @@
             />
             <span class="slider"></span
         ></label>
+        <button
+            type="button"
+            class="panelButton btn btn-xs custom-btn--secondary"
+            @click="circuitProperty.stepClockCycle"
+        >
+            {{ $t('simulator.panel_body.project_property.step_clock') }}
+        </button>
     </p>
 
     <p>
@@ -120,7 +127,7 @@ import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { usePropertiesPanelStore } from '#/store/propertiesPanelStore'
 import { watch } from 'vue'
 import { ref } from 'vue'
-import { changeCircuitName } from '#/simulator/src/circuit'
+import { changeCircuitName, circuitProperty } from '#/simulator/src/circuit'
 
 const projectStore = useProjectStore()
 const SimulatorState = <SimulatorStateType>useState()

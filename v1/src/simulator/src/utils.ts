@@ -333,3 +333,34 @@ export function escapeHtml(unsafe: string) {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 }
+
+export function stepClockCycle() {
+  const scope = (window as any).globalScope;
+  if (!scope) return;
+  if ((window as any).loading) return;
+  if (errorDetectedGet()) return;
+  if (layoutModeGet()) return;
+
+  const clockWasEnabled = simulationArea.clockEnabled;
+  simulationArea.clockEnabled = false;
+
+  try {
+    updateCanvasSet(true);
+
+    scope.clockTick();
+    plotArea.nextCycle();
+    play(scope);
+
+    if (errorDetectedGet()) {
+      scheduleUpdate(0, 20);
+      return;
+    }
+
+    scope.clockTick();
+    plotArea.nextCycle();
+    play(scope);
+    scheduleUpdate(0, 20);
+  } finally {
+    simulationArea.clockEnabled = clockWasEnabled;
+  }
+}
