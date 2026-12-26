@@ -8,7 +8,7 @@ import {
   updateSubcircuitSet,
   forceResetNodesSet,
 } from "./engine";
-import { backUp } from "./data/backupCircuit";
+import { backUp, scheduleBackup } from "./data/backupCircuit";
 import { getNextPosition } from "./modules";
 import { generateId } from "./utils";
 import { simulationArea } from "./simulationArea";
@@ -112,6 +112,7 @@ export function paste(copyData: string): void {
     tempScope.Output[i].layoutProperties.id = generateId();
     tempScope.Output[i].layoutProperties.y = getNextPosition(globalScope.layout.width, globalScope);
   }
+  scheduleBackup();
   updateSimulationSet(true);
   updateSubcircuitSet(true);
   scheduleUpdate();
@@ -241,6 +242,10 @@ export function copy(copyList: any[], cutflag: boolean = false): string | undefi
     }
   }
   tempScope.backups = globalScope.backups;
+  if (!cutflag) {
+    const currentScope = (globalThis as unknown as { globalScope: Scope }).globalScope;
+    tempScope.history = currentScope.history;
+  }
   for (let i = 0; i < updateOrder.length; i++) {
     let prevLength = globalScope[updateOrder[i]].length; // LOL length of list will reduce automatically when deletion starts
     for (let j = 0; j < globalScope[updateOrder[i]].length; j++) {
