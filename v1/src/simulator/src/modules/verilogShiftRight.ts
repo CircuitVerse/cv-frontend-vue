@@ -85,7 +85,7 @@ export default class verilogShiftRight extends CircuitElement {
     if (this.isResolvable() === false) {
       return;
     }
-    const shift = this.shiftInp.value;
+    const shift = (this.shiftInp.value as number) >>> 0;
     const output1 = shift >= 32 ? 0 : this.inp1.value >>> shift;
 
     this.output1.value = (output1 << (32 - this.outputBitWidth)) >>> (32 - this.outputBitWidth);
