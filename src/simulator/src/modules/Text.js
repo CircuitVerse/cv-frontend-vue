@@ -15,14 +15,19 @@ import { rect2, fillText } from '../canvasApi'
 import { colors } from '../themer/themer'
 import { copy, paste } from '../events'
 
+const MIN_FONT_SIZE = 14
+const MAX_FONT_SIZE = 84
+const DEFAULT_FONT_SIZE = 14
+
 export default class Text extends CircuitElement {
-    constructor(x, y, scope = globalScope, label = '', fontSize = 14) {
+    constructor(x, y, scope = globalScope, label = '', fontSize = DEFAULT_FONT_SIZE) {
         super(x, y, scope, 'RIGHT', 1)
         this.fixedBitWidth = true
         this.directionFixed = true
         this.labelDirectionFixed = true
+        // Saved circuits load through here, so keep any positive size.
+        this.fontSize = fontSize > 0 ? fontSize : DEFAULT_FONT_SIZE
         this.setLabel(label)
-        this.setFontSize(fontSize)
     }
 
     /**
@@ -44,7 +49,9 @@ export default class Text extends CircuitElement {
      * function for setting font size inside the element
      * @param {number=} str - the font size
      */
-    setFontSize(fontSize = 14) {
+    setFontSize(fontSize = DEFAULT_FONT_SIZE) {
+        // Typed values skip the panel's min/max, so ignore sizes outside them.
+        if (!(fontSize >= MIN_FONT_SIZE && fontSize <= MAX_FONT_SIZE)) return
         this.fontSize = fontSize
         var ctx = simulationArea.context
         ctx.font = `${this.fontSize}px Raleway`

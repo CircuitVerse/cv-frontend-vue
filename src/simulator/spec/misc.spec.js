@@ -10,6 +10,7 @@ import verilogMultiplier from '../src/modules/verilogMultiplier';
 import verilogPower from '../src/modules/verilogPower';
 import Scope, { scopeList } from '../src/circuit';
 import Input from '../src/modules/Input';
+import Text from '../src/modules/Text';
 import { simulationArea } from '../src/simulationArea';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
@@ -239,6 +240,60 @@ describe('Simulator Misc-Elements Testing', () => {
         expect(splitter.bitWidth).toBe(8);
         expect(splitter.inp1.bitWidth).toBe(8);
         expect(splitter.outputs.map((node) => node.bitWidth)).toEqual([1, 3]);
+    });
+
+    describe('Text font size', () => {
+        let realContext;
+        beforeEach(() => {
+            // jsdom has no canvas text measuring, so give Text a minimal context.
+            realContext = simulationArea.context;
+            simulationArea.context = { font: '', measureText: (s) => ({ width: s.length }) };
+        });
+        afterEach(() => {
+            simulationArea.context = realContext;
+        });
+
+        test.each([NaN, 0, -5, 13, 85, 500])('ignores font size %s', (size) => {
+            const text = new Text(100, 100, globalScope, 'Hello', 20);
+
+            text.setFontSize(size);
+
+            expect(text.fontSize).toBe(20);
+            expect(text.downDimensionY).toBe(20);
+        });
+
+        test('accepts font sizes from 14 to 84', () => {
+            const text = new Text(100, 100, globalScope, 'Hello', 20);
+
+            text.setFontSize(14);
+            expect(text.fontSize).toBe(14);
+            text.setFontSize(84);
+            expect(text.fontSize).toBe(84);
+        });
+
+        test.each([1, 10, 13.5, 20, 85, 500])('keeps saved font size %s', (saved) => {
+            const text = new Text(100, 100, globalScope, 'Hello', saved);
+
+            expect(text.fontSize).toBe(saved);
+            expect(text.downDimensionY).toBe(saved);
+            expect(text.customSave().constructorParamaters).toEqual(['Hello', saved]);
+        });
+
+        test.each([undefined, null, '', 'abc', NaN, 0, -5])('loads saved font size %s as 14', (saved) => {
+            const text = new Text(100, 100, globalScope, 'Hello', saved);
+
+            expect(text.fontSize).toBe(14);
+            expect(text.downDimensionY).toBe(14);
+        });
+
+        test('still checks edits after loading a size outside 14 to 84', () => {
+            const text = new Text(100, 100, globalScope, 'Hello', 500);
+
+            text.setFontSize(400);
+            expect(text.fontSize).toBe(500);
+            text.setFontSize(30);
+            expect(text.fontSize).toBe(30);
+        });
     });
 
     describe('Verilog multiplier precision', () => {
