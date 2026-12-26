@@ -11,11 +11,23 @@
 </template>
 
 <script lang="ts" setup>
+import { computed } from 'vue'
+
 const props = defineProps({
     obj: { type: Object, default: undefined },
 })
-const helplink = props.obj ?. helplink
+const helplink = computed(() => {
+	const link = props.obj?.helplink
+	if (typeof link !== 'string') return undefined
+	try {
+		const url = new URL(link)
+		return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined
+	} catch {
+		return undefined
+	}
+})
 function helpButtonClick() {
-	window.open(helplink)
+	const link = helplink.value
+	if (link) window.open(link, '_blank', 'noopener,noreferrer')
 }
 </script>
