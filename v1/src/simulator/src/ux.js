@@ -48,7 +48,7 @@ var ctxPos = {
 let isFullViewActive = false
 let prevMobileState = null 
 // FUNCTION TO SHOW AND HIDE CONTEXT MENU
-function hideContextMenu() {
+export function hideContextMenu() {
     var el = document.getElementById('contextMenu')
     el.style = 'opacity:0;'
     setTimeout(() => {
@@ -62,61 +62,53 @@ function hideContextMenu() {
  */
 function showContextMenu() {
     if (layoutModeGet()) return false // Hide context menu when it is in Layout Mode
-    $('#contextMenu').css({
+    const contextMenu = $('#contextMenu')
+    contextMenu.css({
         visibility: 'visible',
         opacity: 1,
     })
 
-    var windowHeight =
-        $('#simulationArea').height() - $('#contextMenu').height() - 10
-    var windowWidth =
-        $('#simulationArea').width() - $('#contextMenu').width() - 10
-    // for top, left, right, bottom
-    var topPosition
-    var leftPosition
-    var rightPosition
-    var bottomPosition
-    if (ctxPos.y > windowHeight && ctxPos.x <= windowWidth) {
-        //When user click on bottom-left part of window
-        leftPosition = ctxPos.x
-        bottomPosition = $(window).height() - ctxPos.y
-        $('#contextMenu').css({
-            left: `${leftPosition}px`,
-            bottom: `${bottomPosition}px`,
-            right: 'auto',
-            top: 'auto',
-        })
-    } else if (ctxPos.y > windowHeight && ctxPos.x > windowWidth) {
-        //When user click on bottom-right part of window
-        bottomPosition = $(window).height() - ctxPos.y
-        rightPosition = $(window).width() - ctxPos.x
-        $('#contextMenu').css({
-            left: 'auto',
-            bottom: `${bottomPosition}px`,
-            right: `${rightPosition}px`,
-            top: 'auto',
-        })
-    } else if (ctxPos.y <= windowHeight && ctxPos.x <= windowWidth) {
-        //When user click on top-left part of window
-        leftPosition = ctxPos.x
-        topPosition = ctxPos.y
-        $('#contextMenu').css({
-            left: `${leftPosition}px`,
-            bottom: 'auto',
-            right: 'auto',
-            top: `${topPosition}px`,
-        })
-    } else {
-        //When user click on top-right part of window
-        rightPosition = $(window).width() - ctxPos.x
-        topPosition = ctxPos.y
-        $('#contextMenu').css({
-            left: 'auto',
-            bottom: 'auto',
-            right: `${rightPosition}px`,
-            top: `${topPosition}px`,
-        })
-    }
+    const margin = 10
+    const viewportWidth = $(window).width()
+    const viewportHeight = $(window).height()
+    const canvasRect = document.getElementById('canvasArea').getBoundingClientRect()
+    const minTop = Math.max(margin, canvasRect.top + margin)
+    const maxBottom = Math.min(viewportHeight - margin, canvasRect.bottom - margin)
+
+    contextMenu.css({
+        maxHeight: `${Math.max(0, maxBottom - minTop)}px`,
+        overflowY: 'auto',
+    })
+
+    const menuWidth = contextMenu.outerWidth()
+    const menuHeight = contextMenu.outerHeight()
+    const maxLeft = Math.max(margin, viewportWidth - menuWidth - margin)
+    const maxTop = Math.max(minTop, maxBottom - menuHeight)
+    const leftPosition = Math.min(
+        Math.max(
+            ctxPos.x + menuWidth + margin <= viewportWidth
+                ? ctxPos.x
+                : ctxPos.x - menuWidth,
+            margin
+        ),
+        maxLeft
+    )
+    const topPosition = Math.min(
+        Math.max(
+            ctxPos.y + menuHeight + margin <= maxBottom
+                ? ctxPos.y
+                : ctxPos.y - menuHeight,
+            minTop
+        ),
+        maxTop
+    )
+
+    contextMenu.css({
+        left: `${leftPosition}px`,
+        top: `${topPosition}px`,
+        right: 'auto',
+        bottom: 'auto',
+    })
     ctxPos.visible = true
     return false
 }
@@ -131,12 +123,7 @@ export function setupUI() {
     document.addEventListener('mousedown', (e) => {
         // Check if mouse is not inside the context menu and menu is visible
         if (
-            !(
-                e.clientX >= ctxPos.x &&
-                e.clientX <= ctxPos.x + ctxEl.offsetWidth &&
-                e.clientY >= ctxPos.y &&
-                e.clientY <= ctxPos.y + ctxEl.offsetHeight
-            ) &&
+            !ctxEl.contains(e.target) &&
             ctxPos.visible &&
             e.which !== 3
         ) {
