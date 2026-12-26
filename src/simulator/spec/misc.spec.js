@@ -271,10 +271,28 @@ describe('Simulator Misc-Elements Testing', () => {
             expect(text.fontSize).toBe(84);
         });
 
-        test.each([null, 0, 500])('loads saved font size %s as 14', (saved) => {
+        test.each([1, 10, 13.5, 20, 85, 500])('keeps saved font size %s', (saved) => {
+            const text = new Text(100, 100, globalScope, 'Hello', saved);
+
+            expect(text.fontSize).toBe(saved);
+            expect(text.downDimensionY).toBe(saved);
+            expect(text.customSave().constructorParamaters).toEqual(['Hello', saved]);
+        });
+
+        test.each([undefined, null, '', 'abc', NaN, 0, -5])('loads saved font size %s as 14', (saved) => {
             const text = new Text(100, 100, globalScope, 'Hello', saved);
 
             expect(text.fontSize).toBe(14);
+            expect(text.downDimensionY).toBe(14);
+        });
+
+        test('still checks edits after loading a size outside 14 to 84', () => {
+            const text = new Text(100, 100, globalScope, 'Hello', 500);
+
+            text.setFontSize(400);
+            expect(text.fontSize).toBe(500);
+            text.setFontSize(30);
+            expect(text.fontSize).toBe(30);
         });
     });
 

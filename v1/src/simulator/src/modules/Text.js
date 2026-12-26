@@ -20,14 +20,14 @@ const MAX_FONT_SIZE = 84
 const DEFAULT_FONT_SIZE = 14
 
 export default class Text extends CircuitElement {
-    constructor(x, y, scope = globalScope, label = '', fontSize = 14) {
+    constructor(x, y, scope = globalScope, label = '', fontSize = DEFAULT_FONT_SIZE) {
         super(x, y, scope, 'RIGHT', 1)
         this.fixedBitWidth = true
         this.directionFixed = true
         this.labelDirectionFixed = true
-        this.fontSize = DEFAULT_FONT_SIZE
+        // Saved circuits load through here, so keep any positive size.
+        this.fontSize = fontSize > 0 ? fontSize : DEFAULT_FONT_SIZE
         this.setLabel(label)
-        this.setFontSize(fontSize)
     }
 
     /**
