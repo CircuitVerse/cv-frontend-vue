@@ -8,6 +8,7 @@ import Adder from '../src/modules/Adder';
 import ALU from '../src/modules/ALU';
 import verilogMultiplier from '../src/modules/verilogMultiplier';
 import verilogPower from '../src/modules/verilogPower';
+import verilogShiftRight from '../src/modules/verilogShiftRight';
 import Scope, { scopeList } from '../src/circuit';
 import Input from '../src/modules/Input';
 import { simulationArea } from '../src/simulationArea';
@@ -340,6 +341,47 @@ describe('Simulator Misc-Elements Testing', () => {
                 simulationArea.simulationQueue.reset();
                 power.resolve();
                 expect(power.answer.value).toBeUndefined();
+                expect(simulationArea.simulationQueue.isEmpty()).toBe(true);
+            },
+        );
+    });
+
+    describe('Verilog shift right precision', () => {
+        afterEach(() => simulationArea.simulationQueue.reset());
+
+        test.each([
+            [32, 32, 0x80000000, 1, 0x40000000],
+            [32, 32, 0x80000000, 31, 1],
+            [32, 32, 0xffffffff, 31, 1],
+            [32, 32, 0x80000000, 32, 0],
+            [32, 32, 0xffffffff, 33, 0],
+            [32, 32, 0x12345678, 64, 0],
+            [8, 8, 0x80, 1, 0x40],
+            [8, 8, 0xff, 8, 0],
+            [8, 4, 0xff, 4, 0x0f],
+        ])(
+            'performs logical right shift for %i-bit input (%i-bit output): %i >> %i = %i',
+            (bitWidth, outputBitWidth, value, shift, expected) => {
+                const scope = new Scope('ShiftRightPrecision');
+                const shiftRight = new verilogShiftRight(100, 100, scope, 'RIGHT', bitWidth, outputBitWidth);
+                shiftRight.inp1.value = value;
+                shiftRight.shiftInp.value = shift;
+                shiftRight.resolve();
+                expect(shiftRight.output1.value).toBe(expected);
+                expect(simulationArea.simulationQueue.pop()).toBe(shiftRight.output1);
+                expect(simulationArea.simulationQueue.isEmpty()).toBe(true);
+            },
+        );
+
+        test.each([[undefined, 1], [1, undefined], [undefined, undefined]])(
+            'does not resolve or enqueue an output with floating inputs %s and %s',
+            (value, shift) => {
+                const shiftRight = new verilogShiftRight(100, 100, new Scope('FloatingShiftRight'), 'RIGHT', 32, 32);
+                shiftRight.inp1.value = value;
+                shiftRight.shiftInp.value = shift;
+                simulationArea.simulationQueue.reset();
+                shiftRight.resolve();
+                expect(shiftRight.output1.value).toBeUndefined();
                 expect(simulationArea.simulationQueue.isEmpty()).toBe(true);
             },
         );
