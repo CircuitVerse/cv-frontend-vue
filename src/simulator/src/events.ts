@@ -8,7 +8,7 @@ import {
   updateSubcircuitSet,
   forceResetNodesSet,
 } from "./engine";
-import { backUp } from "./data/backupCircuit";
+import { backUp, scheduleBackup } from "./data/backupCircuit";
 import { getNextPosition } from "./modules";
 import { generateId } from "./utils";
 import { simulationArea } from "./simulationArea";
@@ -112,6 +112,7 @@ export function paste(copyData: string): void {
     tempScope.Output[i].layoutProperties.id = generateId();
     tempScope.Output[i].layoutProperties.y = getNextPosition(globalScope.layout.width, globalScope);
   }
+  scheduleBackup();
   updateSimulationSet(true);
   updateSubcircuitSet(true);
   scheduleUpdate();

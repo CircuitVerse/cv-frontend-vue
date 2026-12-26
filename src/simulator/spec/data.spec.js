@@ -7,7 +7,7 @@ import { checkIfBackup, scheduleBackup } from '../src/data/backupCircuit';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
 import { scopeList } from '../src/circuit';
-import { copy } from '../src/events';
+import { copy, paste } from '../src/events';
 import { errorDetectedGet, errorDetectedSet, play } from '../src/engine';
 import save from '../src/data/save';
 import {
@@ -198,6 +198,45 @@ describe('data dir working', () => {
         const cutData = copy([globalScope.Input[0]], true);
         expect(cutData).toBeTruthy();
         expect(globalScope.history).toEqual([]);
+    });
+
+    test('paste records a backup, clears stale redo history, and stays undoable', () => {
+        load(decoderCircuitData);
+        scheduleBackup();
+        const originalState = globalScope.Input[0].state;
+        const editedState = originalState === 1 ? 0 : 1;
+        globalScope.Input[0].state = editedState;
+        scheduleBackup();
+
+        undo();
+        expect(globalScope.Input[0].state).toBe(originalState);
+        expect(globalScope.history.length).toBeGreaterThan(0);
+
+        const prePasteInputCount = globalScope.Input.length;
+        const prePasteBackupCount = globalScope.backups.length;
+        const copiedData = copy([globalScope.Input[0]]);
+        expect(copiedData).toBeTruthy();
+        expect(globalScope.history.length).toBeGreaterThan(0);
+
+        paste(copiedData);
+        expect(globalScope.Input.length).toBe(prePasteInputCount + 1);
+        expect(globalScope.backups.length).toBe(prePasteBackupCount + 1);
+        expect(globalScope.history).toEqual([]);
+
+        // Stale redo must be a no-op and must not remove the pasted element.
+        redo();
+        expect(globalScope.Input.length).toBe(prePasteInputCount + 1);
+        expect(globalScope.Input[0].state).toBe(originalState);
+
+        // Undo must remove the pasted element and restore the pre-paste state.
+        undo();
+        expect(globalScope.Input.length).toBe(prePasteInputCount);
+        expect(globalScope.Input[0].state).toBe(originalState);
+        expect(globalScope.history.length).toBe(1);
+
+        // Redo after undoing paste should bring the pasted element back.
+        redo();
+        expect(globalScope.Input.length).toBe(prePasteInputCount + 1);
     });
 
     test.each([
