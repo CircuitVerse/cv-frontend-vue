@@ -1,4 +1,7 @@
 import { setup } from '../src/setup';
+import HexBinDec from '#/components/DialogBox/HexBinDec.vue';
+import { useState } from '#/store/SimulatorStore/state';
+import { nextTick } from 'vue';
 import { bitConverterDialog, setBaseValues, setupBitConvertor } from '../src/utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
@@ -84,5 +87,42 @@ describe('data dir working', () => {
         const randomBaseValue = Math.floor(Math.random() * 100);
         console.log('Testing for Base Value --> ', randomBaseValue);
         expect(() => setBaseValues(randomBaseValue)).not.toThrow();
+    });
+});
+
+describe('Bit converter input events', () => {
+    test.each([
+        ['decimalInput', '42'],
+        ['binaryInput', '101010'],
+        ['bcdInput', '01000010'],
+        ['octalInput', '52'],
+        ['hexInput', '2a'],
+    ])('converts %s changes without a keyboard event', async (field, value) => {
+        const pinia = createPinia();
+        setActivePinia(pinia);
+        const wrapper = mount(HexBinDec, {
+            global: {
+                plugins: [pinia, i18n, vuetify],
+                stubs: { VDialog: { template: '<div><slot /></div>' } },
+            },
+        });
+        try {
+            useState().dialogBox.hex_bin_dec_converter_dialog = true;
+            await nextTick();
+            await wrapper.get(`#${field}`).setValue(value);
+
+            const expected = {
+                decimalInput: '42',
+                binaryInput: '0b101010',
+                bcdInput: '01000010',
+                octalInput: '052',
+                hexInput: '0x2a',
+            };
+            for (const [id, converted] of Object.entries(expected)) {
+                if (id !== field) expect(wrapper.get(`#${id}`).element.value).toBe(converted);
+            }
+        } finally {
+            wrapper.unmount();
+        }
     });
 });
