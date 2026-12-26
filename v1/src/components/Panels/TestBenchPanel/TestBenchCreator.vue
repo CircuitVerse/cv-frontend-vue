@@ -164,6 +164,7 @@
 import { computed, ref, reactive, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useTestBenchStore } from '#/store/testBenchStore';
+import { showMessage } from '#/simulator/src/utils';
 
 const testBenchStore = useTestBenchStore();
 const { t } = useI18n();
