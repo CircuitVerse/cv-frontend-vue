@@ -41,6 +41,7 @@ import { toRefs } from 'vue'
 
 var editor
 var verilogMode = false
+var synthesisInProgress = false
 
 export async function createVerilogCircuit() {
     const returned = await createNewCircuitScope(
@@ -63,6 +64,7 @@ export async function createVerilogCircuit() {
 }
 
 export function saveVerilogCode() {
+    if (synthesisInProgress) return
     var code = editor.getValue()
     globalScope.verilogMetadata.code = code
     generateVerilogCircuit(code)
@@ -302,6 +304,8 @@ export default function generateVerilogCircuit(
     verilogCode,
     scope = globalScope
 ) {
+    if (synthesisInProgress) return
+    synthesisInProgress = true
     clearVerilogOutput()
     const isDesktop = isTauri()
 
@@ -317,7 +321,7 @@ export default function generateVerilogCircuit(
         })
         : serverSynthesis(verilogCode)
 
-    synthesisPromise
+    return synthesisPromise
         .then((circuitData) => {
             scope.initialize()
             for (var id in scope.verilogMetadata.subCircuitScopeIds)
@@ -364,6 +368,9 @@ export default function generateVerilogCircuit(
             } else {
                 showError(error.message || 'Could not reach the synthesis server')
             }
+        })
+        .finally(() => {
+            synthesisInProgress = false
         })
 }
 

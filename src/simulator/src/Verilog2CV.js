@@ -39,6 +39,7 @@ import { toRefs } from 'vue';
 
 var editor;
 var verilogMode = false;
+var synthesisInProgress = false;
 
 export async function createVerilogCircuit() {
     const returned = await createNewCircuitScope(
@@ -61,6 +62,7 @@ export async function createVerilogCircuit() {
 }
 
 export function saveVerilogCode() {
+    if (synthesisInProgress) return;
     var code = editor.getValue();
     globalScope.verilogMetadata.code = code;
     generateVerilogCircuit(code);
@@ -245,11 +247,13 @@ export default function generateVerilogCircuit(
     verilogCode,
     scope = globalScope
 ) {
+    if (synthesisInProgress) return;
+    synthesisInProgress = true;
     clearVerilogOutput();
     setVerilogOutput('Compiling Verilog code...', 'info');
     
     var params = { code: verilogCode };
-    fetch('/api/v1/simulator/verilogcv', {
+    return fetch('/api/v1/simulator/verilogcv', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
@@ -290,6 +294,9 @@ export default function generateVerilogCircuit(
                     setVerilogOutput(errorMessage.message, 'error');
                 });
             }
+        })
+        .finally(() => {
+            synthesisInProgress = false;
         });
 }
 
