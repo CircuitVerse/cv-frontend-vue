@@ -8,6 +8,9 @@
                 </v-btn>
             </v-card-title>
             <v-card-text class="pa-6">
+                <v-alert v-if="showIoValidation" type="error" density="compact" variant="tonal" class="mb-4" role="alert">
+                    {{ $t('simulator.panel_body.testbench_creator.add_io_before_test') }}
+                </v-alert>
                 <div class="mb-6 text-center">
                     <input v-model="testTitle" class="title-input" type="text" :placeholder="$t('simulator.panel_body.testbench_creator.enter_test_title')" />
                 </div>
@@ -161,7 +164,6 @@
 import { computed, ref, reactive, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useTestBenchStore } from '#/store/testBenchStore';
-import { showMessage } from '#/simulator/src/utils';
 
 const testBenchStore = useTestBenchStore();
 const { t } = useI18n();
@@ -176,6 +178,13 @@ const inputsBandWidth = ref([1]);
 const outputsBandWidth = ref([1]);
 const inputsName = ref<string[]>(["inp1"]);
 const outputsName = ref<string[]>(["out1"]);
+const showIoValidation = ref(false);
+
+watch([inputsName, outputsName], () => {
+    if (inputsName.value.length > 0 && outputsName.value.length > 0) {
+        showIoValidation.value = false;
+    }
+}, { deep: true });
 
 const CELL_WIDTH = 100;
 const CELL_GAP = 8;
@@ -330,9 +339,10 @@ const sendData = () => {
 
 const addTestToGroup = (index: number) => {
     if (inputsName.value.length === 0 || outputsName.value.length === 0) {
-      showMessage(t('simulator.panel_body.testbench_creator.add_io_before_test'));
+      showIoValidation.value = true;
       return;
     }
+    showIoValidation.value = false;
     const group = groups[index];
     for (let i = 0; i < inputsBandWidth.value.length; i++) {
         if (group.inputs.length === i)
