@@ -7,6 +7,9 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 vi.mock("@tauri-apps/api/core", () => ({ isTauri: vi.fn(() => false) }));
 vi.mock("@tauri-apps/api/webviewWindow", () => ({ WebviewWindow: vi.fn() }));
 
+const once = vi.fn<WebviewWindow["once"]>().mockResolvedValue(() => {});
+WebviewWindow.prototype.once = once;
+
 describe("Help link safety", () => {
   beforeEach(() => {
     vi.mocked(isTauri).mockReturnValue(false);
@@ -76,6 +79,8 @@ describe("Desktop help links", () => {
   test("preserves the documentation webview", async () => {
     vi.mocked(isTauri).mockReturnValue(true);
     vi.mocked(WebviewWindow).mockReset();
+    once.mockClear();
+    const opener = vi.spyOn(window, "open").mockReturnValue(null);
     const wrapper = mount(HelpButton, { props: { obj: { helplink } } });
     try {
       await wrapper.get("button").trigger("click");
@@ -84,13 +89,37 @@ describe("Desktop help links", () => {
         expect.stringMatching(/^help-/),
         expect.objectContaining({ url: helplink }),
       );
+      expect(opener).not.toHaveBeenCalled();
     } finally {
       wrapper.unmount();
+      opener.mockRestore();
       vi.mocked(isTauri).mockReturnValue(false);
     }
   });
 
-  test("isolates the browser fallback if the webview cannot be created", async () => {
+  test("opens an isolated browser fallback on an asynchronous creation error", async () => {
+    vi.mocked(isTauri).mockReturnValue(true);
+    vi.mocked(WebviewWindow).mockReset();
+    once.mockClear();
+    const opener = vi.spyOn(window, "open").mockReturnValue(null);
+    const wrapper = mount(HelpButton, { props: { obj: { helplink } } });
+    try {
+      await wrapper.get("button").trigger("click");
+      await Promise.resolve();
+      expect(once).toHaveBeenCalledWith("tauri://error", expect.any(Function));
+      expect(opener).not.toHaveBeenCalled();
+      const handler = once.mock.calls[0][1];
+      handler({ event: "tauri://error", id: 0, payload: "Webview unavailable" });
+      expect(opener).toHaveBeenCalledExactlyOnceWith(helplink, "_blank", "noopener,noreferrer");
+    } finally {
+      wrapper.unmount();
+      opener.mockRestore();
+      vi.mocked(isTauri).mockReturnValue(false);
+      vi.mocked(WebviewWindow).mockReset();
+    }
+  });
+
+  test("isolates the browser fallback if the webview constructor throws", async () => {
     vi.mocked(isTauri).mockReturnValue(true);
     vi.mocked(WebviewWindow).mockImplementation(function () {
       throw new Error("Webview unavailable");
