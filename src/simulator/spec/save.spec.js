@@ -356,9 +356,14 @@ describe('save.js image export and non-overlapping online save behavior', () => 
             const originalContext = simulationArea.context;
             const spyCtx = createSpyContext();
             simulationArea.context = spyCtx;
-            vi.spyOn(simulationArea.canvas, 'toDataURL').mockReturnValue(
-                'data:image/png;base64,FULL'
-            );
+            let serializedSize;
+            vi.spyOn(simulationArea.canvas, 'toDataURL').mockImplementation(() => {
+                serializedSize = {
+                    width: simulationArea.canvas.width,
+                    height: simulationArea.canvas.height,
+                };
+                return 'data:image/png;base64,FULL';
+            });
 
             findDimensions();
             const resolution = 2;
@@ -378,6 +383,10 @@ describe('save.js image export and non-overlapping online save behavior', () => 
                     expectedWidth,
                     expectedHeight
                 );
+                expect(serializedSize).toEqual({
+                    width: expectedWidth,
+                    height: expectedHeight,
+                });
             } finally {
                 simulationArea.context = originalContext;
             }
@@ -387,9 +396,14 @@ describe('save.js image export and non-overlapping online save behavior', () => 
             const originalContext = simulationArea.context;
             const spyCtx = createSpyContext();
             simulationArea.context = spyCtx;
-            vi.spyOn(simulationArea.canvas, 'toDataURL').mockReturnValue(
-                'data:image/png;base64,SCALED'
-            );
+            let serializedSize;
+            vi.spyOn(simulationArea.canvas, 'toDataURL').mockImplementation(() => {
+                serializedSize = {
+                    width: simulationArea.canvas.width,
+                    height: simulationArea.canvas.height,
+                };
+                return 'data:image/png;base64,SCALED';
+            });
 
             global.width = 800;
             global.height = 600;
@@ -399,6 +413,10 @@ describe('save.js image export and non-overlapping online save behavior', () => 
                 generateImage('png', 'current', false, 3, false);
 
                 expect(spyCtx.rect).toHaveBeenCalledWith(0, 0, 1200, 900);
+                expect(serializedSize).toEqual({
+                    width: 1200,
+                    height: 900,
+                });
             } finally {
                 simulationArea.context = originalContext;
             }
@@ -455,9 +473,11 @@ describe('save.js image export and non-overlapping online save behavior', () => 
 
             generateImage('png', 'full', false, 3, false);
 
-            // Note: generateImage calls resetup(), which in jsdom recalculates
-            // global width/height from clientWidth/clientHeight (0) and sets
-            // backgroundArea.canvas dimensions to width/height + 100 * DPR.
+            // Note: generateImage restores canvas dimensions and then calls
+            // resetup(), which in jsdom recalculates global width/height from
+            // clientWidth/clientHeight (0) and sets backgroundArea.canvas
+            // dimensions to width/height + 100 * DPR. These assertions verify
+            // the final post-resetup() sizing rather than intermediate writes.
             const fullWidth =
                 (simulationArea.maxWidth - simulationArea.minWidth + 100) * 3;
             expect(globalScope.ox).toBe(125);
@@ -505,6 +525,7 @@ describe('save.js image export and non-overlapping online save behavior', () => 
 
             generateImage('svg', 'current', true, 2, true);
 
+            // Final post-resetup() sizing (see note in raster restoration test above).
             expect(globalScope.ox).toBe(-40);
             expect(globalScope.oy).toBe(90);
             expect(globalScope.scale).toBe(1.5);
@@ -698,8 +719,11 @@ describe('save.js image export and non-overlapping online save behavior', () => 
                 expect(mockDomToJpeg).toHaveBeenCalledWith(codeMirrorEl);
                 expect(cropCanvas.width).toBe(500);
                 expect(cropCanvas.height).toBe(313);
+                const [drawnImg] = cropCtx.drawImage.mock.calls[0];
+                expect(drawnImg).toBeInstanceOf(global.Image);
+                expect(drawnImg.src).toBe(rawJpeg);
                 expect(cropCtx.drawImage).toHaveBeenCalledWith(
-                    expect.any(global.Image),
+                    drawnImg,
                     0,
                     0,
                     500,
