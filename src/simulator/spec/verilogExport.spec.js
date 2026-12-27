@@ -368,6 +368,45 @@ endmodule`;
         }
     });
 
+    test('imported signed comparison updates when an input changes sign', () => {
+        const previousScope = global.globalScope;
+        const scope = new Scope('SignedComparisonUpdate');
+        scopeList[scope.id] = scope;
+        global.globalScope = scope;
+
+        try {
+            YosysJSON2CV({
+                devices: {
+                    a: { type: 'Input', net: 'a', bits: 4 },
+                    b: { type: 'Input', net: 'b', bits: 4 },
+                    gate: { type: 'Lt', bits: { in1: 4, in2: 4, out: 1 }, signed: { in1: true, in2: true } },
+                    out: { type: 'Output', net: 'out', bits: 1 },
+                },
+                connectors: [
+                    { from: { id: 'a', port: 'out' }, to: { id: 'gate', port: 'in1' } },
+                    { from: { id: 'b', port: 'out' }, to: { id: 'gate', port: 'in2' } },
+                    { from: { id: 'gate', port: 'out' }, to: { id: 'out', port: 'in' } },
+                ],
+            }, scope, 'comparison', {}, true);
+
+            scope.Input[0].state = 1;
+            scope.Input[1].state = 2;
+            play(scope, true);
+            expect(scope.Output[0].inp1.value).toBe(1);
+
+            scope.Input[1].state = 0b1110;
+            play(scope);
+            expect(scope.Output[0].inp1.value).toBe(0);
+
+            scope.Input[0].state = 0b1101;
+            play(scope);
+            expect(scope.Output[0].inp1.value).toBe(1);
+        } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+        }
+    });
+
     test('skips elements whose outputs are not connected', () => {
         const a = new Input(0, 0, globalScope, 'RIGHT', 1);
         const b = new Input(0, 50, globalScope, 'RIGHT', 1);
