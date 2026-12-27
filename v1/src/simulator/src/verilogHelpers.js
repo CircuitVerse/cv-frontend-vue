@@ -28,13 +28,15 @@ export function generateNodeName(node, currentCount, totalCount) {
     } else {
         nodeName = totalCount > 1 ? 'out_' + currentCount : 'out'
     }
-    if (parentVerilogLabel.substring(0, 1).search(/\\/g) < 0)
+    const parentEscaped = parentVerilogLabel.startsWith('\\')
+    const nodeEscaped = nodeName.startsWith('\\')
+    if (!parentEscaped && !nodeEscaped)
         return parentVerilogLabel + '_' + nodeName
-    else
-        return (
-            parentVerilogLabel.substring(0, parentVerilogLabel.length - 1) +
-            '_' +
-            nodeName +
-            ' '
-        )
+    // An escaped identifier must start with \ and end with a space,
+    // so join the bare names and escape the whole wire name once
+    const parentName = parentEscaped
+        ? parentVerilogLabel.slice(1, -1)
+        : parentVerilogLabel
+    const childName = nodeEscaped ? nodeName.slice(1, -1) : nodeName
+    return '\\' + parentName + '_' + childName + ' '
 }
