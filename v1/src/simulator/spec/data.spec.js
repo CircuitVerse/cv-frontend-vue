@@ -5,6 +5,9 @@ import gatesCircuitData from './circuits/gates-circuitdata.json';
 import decoderCircuitData from './circuits/Decoders-plexers-circuitdata.json';
 import { backUp, checkIfBackup, scheduleBackup } from '../src/data/backupCircuit';
 import { updateVerilogSource } from '../src/data/verilogMetadata';
+import plotArea from '../src/plotArea';
+import CodeMirror from 'codemirror/lib/codemirror.js';
+import generateVerilogCircuit, { setupCodeMirrorEnvironment, saveVerilogCode } from '../src/Verilog2CV';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
 import Scope, { newCircuit, scopeList, switchCircuit } from '../src/circuit';
@@ -704,5 +707,119 @@ describe('data dir working', () => {
             redo();
             expect(globalScope.layout.width).toBe(220);
         });
+        test('switching between Verilog circuits saves the destination editor source', () => {
+            const sourceA = 'module a; endmodule';
+            const sourceB = 'module b; endmodule';
+            const editedB = 'module b; wire edited; endmodule';
+            let buffer = '';
+            const editor = {
+                getValue: () => buffer,
+                setValue: (value) => { buffer = value; },
+                setOption: vi.fn(),
+                refresh: vi.fn(),
+            };
+            const fromTextArea = vi.spyOn(CodeMirror, 'fromTextArea').mockReturnValue(editor);
+            const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValue(new Promise(() => {}));
+            try {
+                setupCodeMirrorEnvironment();
+                load({
+                    name: 'VerilogTabs',
+                    timePeriod: 500,
+                    clockEnabled: true,
+                    projectId: 'verilog-tabs',
+                    focussedCircuit: '901',
+                    orderedTabs: ['901', '902'],
+                    scopes: [
+                        { id: '901', name: 'A', allNodes: [], restrictedCircuitElementsUsed: [],
+                          verilogMetadata: { isVerilogCircuit: true, isMainCircuit: true, code: sourceA, subCircuitScopeIds: [] } },
+                        { id: '902', name: 'B', allNodes: [], restrictedCircuitElementsUsed: [],
+                          verilogMetadata: { isVerilogCircuit: true, isMainCircuit: true, code: sourceB, subCircuitScopeIds: [] } },
+                    ],
+                });
+                switchCircuit('901');
+                expect(buffer).toBe(sourceA);
+                switchCircuit('902');
+                expect(buffer).toBe(sourceB);
+                buffer = editedB;
+                switchCircuit('902');
+                expect(buffer).toBe(editedB);
+                saveVerilogCode();
+                const saved = backUp(globalScope).verilogMetadata;
+                expect(saved.code).toBe(editedB);
+                expect(saved.files['main.v']).toBe(editedB);
+                expect(scopeList['901'].verilogMetadata.code).toBe(sourceA);
+            } finally {
+                fromTextArea.mockRestore();
+                fetchMock.mockRestore();
+            }
+        });
+
+        test('pending synthesis builds in the original circuit after switching tabs', async () => {
+            let buffer = '';
+            const editor = {
+                getValue: () => buffer,
+                setValue: (value) => { buffer = value; },
+                setOption: vi.fn(),
+                refresh: vi.fn(),
+            };
+            const fromTextArea = vi.spyOn(CodeMirror, 'fromTextArea').mockReturnValue(editor);
+            let resolveFetch;
+            const fetchMock = vi.spyOn(globalThis, 'fetch').mockReturnValue(
+                new Promise((resolve) => { resolveFetch = resolve; })
+            );
+            const resetPlot = vi.spyOn(plotArea, 'reset').mockImplementation(() => {});
+            try {
+                setupCodeMirrorEnvironment();
+                load({
+                    name: 'PendingSynthesis', timePeriod: 500, clockEnabled: true,
+                    projectId: 'pending-synthesis', focussedCircuit: '911',
+                    orderedTabs: ['911', '912'],
+                    scopes: [
+                        { id: '911', name: 'A', allNodes: [], restrictedCircuitElementsUsed: [],
+                          verilogMetadata: { isVerilogCircuit: true, isMainCircuit: true, code: 'source A', subCircuitScopeIds: [] } },
+                        { id: '912', name: 'B', allNodes: [], restrictedCircuitElementsUsed: [],
+                          verilogMetadata: { isVerilogCircuit: true, isMainCircuit: true, code: 'source B', subCircuitScopeIds: [] } },
+                    ],
+                });
+                switchCircuit('911');
+                const original = globalScope;
+                const pending = generateVerilogCircuit('compiled A', original);
+                switchCircuit('912');
+                const destination = globalScope;
+                buffer = 'unsaved B';
+                resolveFetch({ ok: true, json: async () => ({
+                    name: 'Compiled A',
+                    devices: { a: { type: 'Input', net: 'a', bits: 1 } },
+                    connectors: {}, subcircuits: {},
+                }) });
+                await pending;
+                expect(globalScope).toBe(destination);
+                expect(buffer).toBe('unsaved B');
+                expect(original.Input).toHaveLength(1);
+                expect(original.name).toBe('Compiled A');
+                expect(original.verilogMetadata.code).toBe('compiled A');
+                expect(destination.Input).toHaveLength(0);
+                expect(destination.name).toBe('B');
+                expect(destination.verilogMetadata.code).toBe('source B');
+                const deletedPending = generateVerilogCircuit('deleted source', original);
+                delete scopeList[original.id];
+                try {
+                    resolveFetch({ ok: true, json: async () => ({
+                        name: 'Deleted', devices: {}, connectors: {}, subcircuits: {},
+                    }) });
+                    await deletedPending;
+                    expect(globalScope).toBe(destination);
+                    expect(destination.name).toBe('B');
+                    expect(buffer).toBe('unsaved B');
+                } finally {
+                    scopeList[original.id] = original;
+                }
+            } finally {
+                resetPlot.mockRestore();
+                fromTextArea.mockRestore();
+                fetchMock.mockRestore();
+            }
+        });
+
     });
 });

@@ -1,5 +1,6 @@
 import { updateVerilogSource } from './data/verilogMetadata'
 import {
+    scopeList,
     createNewCircuitScope,
     switchCircuit,
     changeCircuitName,
@@ -98,6 +99,24 @@ function clearVerilogOutput() {
 
 export function resetVerilogCode() {
     editor.setValue(globalScope.verilogMetadata.code)
+}
+
+function withSynthesisScope(scope, build) {
+    if (scopeList[scope.id] !== scope) return
+    const active = globalScope
+    if (active === scope) return build()
+
+    // Construction defaults to globalScope, including inside device constructors.
+    const buffer = verilogMode ? editor.getValue() : undefined
+    try {
+        switchCircuit(scope.id)
+        return build()
+    } finally {
+        if (scopeList[active.id] === active) {
+            switchCircuit(active.id)
+            if (buffer !== undefined && verilogMode) editor.setValue(buffer)
+        }
+    }
 }
 
 export function hasVerilogCodeChanges() {
@@ -318,25 +337,25 @@ export default function generateVerilogCircuit(
         })
         : serverSynthesis(verilogCode)
 
-    synthesisPromise
-        .then((circuitData) => {
+    return synthesisPromise
+        .then((circuitData) => withSynthesisScope(scope, () => {
             scope.initialize()
-            for (var id in scope.verilogMetadata.subCircuitScopeIds)
+            for (const id of scope.verilogMetadata.subCircuitScopeIds)
                 delete scopeList[id]
             scope.verilogMetadata.subCircuitScopeIds = []
             updateVerilogSource(scope.verilogMetadata, verilogCode)
             var subCircuitScope = {}
             YosysJSON2CV(
                 circuitData,
-                globalScope,
+                scope,
                 'verilogCircuit',
                 subCircuitScope,
                 true
             )
-            changeCircuitName(circuitData.name)
+            changeCircuitName(circuitData.name, scope.id)
             showMessage('Verilog Circuit Successfully Created')
             setVerilogOutput('Verilog Circuit Successfully Created', 'success')
-        })
+        }))
         .catch((error) => {
             if (isDesktop) {
                 if (error.name === 'SynthesisTimeoutError') {
