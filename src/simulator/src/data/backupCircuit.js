@@ -1,5 +1,6 @@
 import { projectSavedSet } from './project'
 import { moduleList, updateOrder } from '../metadata'
+import { recordRamBackup } from './ramState'
 
 /* eslint-disable no-param-reassign */
 function extract(obj) {
@@ -71,15 +72,16 @@ export function backUp(scope = globalScope) {
 
 export function scheduleBackup(scope = globalScope) {
     var backup = JSON.stringify(backUp(scope))
-    if (
+    const pushedNewBackup =
         scope.backups.length === 0 ||
         scope.backups[scope.backups.length - 1] !== backup
-    ) {
+    if (pushedNewBackup) {
         scope.backups.push(backup)
         scope.history = []
         scope.timeStamp = new Date().getTime()
         projectSavedSet(false)
     }
+    recordRamBackup(scope, pushedNewBackup)
 
     return backup
 }

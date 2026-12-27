@@ -4,6 +4,7 @@ import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
 import { errorDetectedGet, errorDetectedSet, forceResetNodesSet } from "../engine";
+import { restoreRamStateOnRedo } from "./ramState";
 
 // Extend the Scope type to include missing properties
 interface ExtendedScope extends Scope {
@@ -61,6 +62,8 @@ export default function redo(scope: ExtendedScope = globalScope): void {
     globalScope.oy = backupOy;
     loading = false;
   }
+
+  restoreRamStateOnRedo(scope, tempScope);
 
   scope.history.pop();
   scope.backups.push(redoData);

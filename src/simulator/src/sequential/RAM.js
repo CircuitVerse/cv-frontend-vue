@@ -3,6 +3,7 @@ import Node, { findNode } from '../node'
 import { simulationArea } from '../simulationArea'
 import { correctWidth, fillText2, fillText4, drawCircle2 } from '../canvasApi'
 import { parseNumber, showMessage } from '../utils'
+import { snapshotDeletedRam } from '../data/ramState'
 /**
  * @class
  * RAM Component.
@@ -23,6 +24,7 @@ import { parseNumber, showMessage } from '../utils'
  * Default RAM size is: 2^10 x  8 = 1024 bytes => 1KB.
  *
  * RAMs are volatile therefore this component does not persist the memory contents.
+ * However, contents survive undo/redo operations within the current session.
  *
  * Changes to addressWidth and bitWidth also cause data to be lost.
  * Think of these operations as being equivalent to taking a piece of RAM out of a
@@ -153,6 +155,11 @@ export default class RAM extends CircuitElement {
     clearData() {
         this.data = new Array(Math.pow(2, this.addressWidth))
         this.tooltipText = `${this.memSizeString()} ${this.shortName}`
+    }
+
+    delete() {
+        snapshotDeletedRam(this)
+        super.delete()
     }
 
     isResolvable() {
