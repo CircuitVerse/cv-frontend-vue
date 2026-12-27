@@ -40,6 +40,8 @@ function expectNoRamData(json) {
     expect(rams.length).toBeGreaterThan(0);
     for (const ram of rams) {
         expect(ram).not.toHaveProperty('data');
+        expect(ram.customData).not.toHaveProperty('data');
+        expect(ram.customData).not.toHaveProperty('values');
         expect(ram.customData.constructorParamaters).toHaveLength(3);
     }
 }
@@ -395,5 +397,30 @@ describe('RAM undo/redo preservation', () => {
         scheduleBackup(globalScope);
         undo(globalScope);
         expect(stored()).toBe(67);
+    });
+
+    test('a new child RAM does not stop parent RAM from being restored', () => {
+        const parent = globalScope;
+        const child = newCircuit('Child');
+        new Input(50, 50, child, 'RIGHT', 1);
+        new RAM(100, 100, child, 'RIGHT', 8, 10);
+        scheduleBackup(child);
+
+        globalScope = parent;
+        const ram = new RAM(100, 100, parent, 'RIGHT', 8, 10);
+        new SubCircuit(300, 300, parent, child.id);
+        scheduleBackup(parent);
+        new AndGate(250, 100, parent, 'RIGHT', 2, 1);
+        scheduleBackup(parent);
+
+        new RAM(200, 200, child, 'RIGHT', 8, 10);
+        scheduleBackup(child);
+        ram.data[0] = 55;
+
+        undo(globalScope);
+        expect(globalScope.SubCircuit[0].localScope.RAM).toHaveLength(2);
+        expect(globalScope.RAM[0].data[0]).toBe(55);
+        redo(globalScope);
+        expect(globalScope.RAM[0].data[0]).toBe(55);
     });
 });
