@@ -52,6 +52,8 @@ export default class CircuitElement {
         this.downDimensionY = 10
 
         this.label = ''
+        /** @type {number} */
+        this.propagationDelay = this.propagationDelay
         this.scope = scope
         this.baseSetup()
 
@@ -155,7 +157,7 @@ export default class CircuitElement {
     /**
      * To generate JSON-safe data that can be loaded
      * @memberof CircuitElement
-     * @return {object} - the data to be saved
+     * @return {import('./types/circuitElement.types').SavedCircuitElement} - the data to be saved
      */
     saveObject() {
         var data = {
@@ -993,6 +995,7 @@ export default class CircuitElement {
 }
 
 CircuitElement.prototype.alwaysResolve = false
+/** @type {number} */
 CircuitElement.prototype.propagationDelay = 10
 CircuitElement.prototype.tooltip = undefined
 CircuitElement.prototype.propagationDelayFixed = false
