@@ -16,9 +16,15 @@ const widthKey = (ram: RamLike) => `${ram.bitWidth}:${ram.addressWidth}`;
 
 // RAM IDs grouped by scope, so a RAM count change inside one subcircuit
 // does not stop the RAMs in other scopes from being restored.
+interface RamRef {
+  id: number;
+  // ID of the definition element this was built from (subcircuit contents only).
+  origin?: number;
+}
+
 interface RamIds {
-  rams: number[];
-  subs: RamIds[];
+  rams: RamRef[];
+  subs: (RamRef & { tree: RamIds })[];
 }
 
 interface RamScopeHistory {
@@ -30,6 +36,7 @@ interface RamScopeHistory {
 const ramInstanceIds = new WeakMap<object, number>();
 const scopeRamHistory = new WeakMap<object, RamScopeHistory>();
 let nextRamInstanceId = 1;
+const definitionOrigins = new WeakMap<object, number>();
 
 // Each subcircuit instance holds its own RAMs in its localScope.
 function getScopeParts(scope: Scope | undefined) {
@@ -39,17 +46,20 @@ function getScopeParts(scope: Scope | undefined) {
   };
   return {
     rams: RAM ?? [],
-    subScopes: (SubCircuit ?? []).map((sub) => sub.localScope),
+    subs: SubCircuit ?? [],
   };
 }
 
 function getScopeRams(scope: Scope | undefined): RamLike[] {
-  const { rams, subScopes } = getScopeParts(scope);
-  return [...rams, ...subScopes.flatMap(getScopeRams)];
+  const { rams, subs } = getScopeParts(scope);
+  return [...rams, ...subs.flatMap((sub) => getScopeRams(sub.localScope))];
 }
 
 function flattenIds(ids: RamIds): number[] {
-  return [...ids.rams, ...ids.subs.flatMap(flattenIds)];
+  return [
+    ...ids.rams.map((ram) => ram.id),
+    ...ids.subs.flatMap((sub) => flattenIds(sub.tree)),
+  ];
 }
 
 function getOrCreateScopeHistory(scope: Scope): RamScopeHistory {
@@ -90,11 +100,33 @@ function snapshotIds(
   scope: Scope | undefined,
   snapshots: Map<number, RamSnapshot>,
 ): RamIds {
-  const { rams, subScopes } = getScopeParts(scope);
+  const { rams, subs } = getScopeParts(scope);
   return {
-    rams: rams.map((ram) => snapshotRam(ram, snapshots)),
-    subs: subScopes.map((subScope) => snapshotIds(subScope, snapshots)),
+    rams: rams.map((ram) => ({
+      id: snapshotRam(ram, snapshots),
+      origin: definitionOrigins.get(ram),
+    })),
+    subs: subs.map((sub) => ({
+      id: getRamRuntimeId(sub),
+      origin: definitionOrigins.get(sub),
+      tree: snapshotIds(sub.localScope, snapshots),
+    })),
   };
+}
+
+/**
+ * Links a subcircuit instance's RAMs and nested instances to the definition
+ * elements they were built from, which stay the same when positions shift.
+ */
+export function linkInstanceToDefinition(localScope: Scope, definition: Scope): void {
+  const local = getScopeParts(localScope);
+  const source = getScopeParts(definition);
+  for (const key of ["rams", "subs"] as const) {
+    local[key].forEach((element, i) => {
+      const original = source[key][i];
+      if (original) definitionOrigins.set(element, getRamRuntimeId(original));
+    });
+  }
 }
 
 /**
@@ -152,29 +184,38 @@ export function recordRamBackup(scope: Scope, pushedNewBackup: boolean): void {
   }
 }
 
+// A scope rebuilt from its own backup matches by position. Subcircuit contents
+// come from the current definition, so they match by definition element.
+function findRef<T extends RamRef>(refs: T[], element: object, index: number): T | undefined {
+  const origin = definitionOrigins.get(element);
+  return origin === undefined ? refs[index] : refs.find((ref) => ref.origin === origin);
+}
+
 function restoreRamsFromIds(
   rebuiltScope: Scope | undefined,
   targetIds: RamIds | undefined,
   snapshots: Map<number, RamSnapshot>,
 ): void {
   if (!targetIds) return;
-  const { rams, subScopes } = getScopeParts(rebuiltScope);
+  const { rams, subs } = getScopeParts(rebuiltScope);
 
-  // Matching is by position, so skip a scope whose RAM count has changed.
-  if (targetIds.rams.length === rams.length) {
-    rams.forEach((rebuiltRam, i) => {
-      const id = targetIds.rams[i];
-      ramInstanceIds.set(rebuiltRam, id);
+  rams.forEach((rebuiltRam, i) => {
+    const ref = findRef(targetIds.rams, rebuiltRam, i);
+    if (!ref) return;
+    ramInstanceIds.set(rebuiltRam, ref.id);
 
-      const data = snapshots.get(id)?.get(widthKey(rebuiltRam));
-      if (data) {
-        rebuiltRam.data = data.slice();
-      }
-    });
-  }
+    const data = snapshots.get(ref.id)?.get(widthKey(rebuiltRam));
+    if (data) {
+      rebuiltRam.data = data.slice();
+    }
+  });
 
-  subScopes.forEach((subScope, i) => {
-    restoreRamsFromIds(subScope, targetIds.subs[i], snapshots);
+  subs.forEach((rebuiltSub, i) => {
+    const ref = findRef(targetIds.subs, rebuiltSub, i);
+    if (!ref) return;
+    // Keeps the ID stable, as instances built from this scope refer to it.
+    ramInstanceIds.set(rebuiltSub, ref.id);
+    restoreRamsFromIds(rebuiltSub.localScope, ref.tree, snapshots);
   });
 }
 

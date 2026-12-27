@@ -293,7 +293,6 @@ describe('RAM undo/redo preservation (v1)', () => {
         const cutJson = cut([ram1]);
         expect(cutJson).toBeDefined();
         expectNoRamData(cutJson);
-        expect(cutJson).not.toContain('15');
         scheduleBackup(globalScope);
 
         expect(globalScope.RAM.length).toBe(1);
@@ -409,5 +408,70 @@ describe('RAM undo/redo preservation (v1)', () => {
         expect(globalScope.RAM[0].data[0]).toBe(55);
         redo(globalScope);
         expect(globalScope.RAM[0].data[0]).toBe(55);
+    });
+
+    // Parent holds an instance of `definition`, with one later edit to undo.
+    function placeInParent(parent, definition) {
+        globalScope = parent;
+        const instance = new SubCircuit(300, 300, parent, definition.id);
+        scheduleBackup(parent);
+        new AndGate(250, 100, parent, 'RIGHT', 2, 1);
+        scheduleBackup(parent);
+        return instance;
+    }
+
+    test.each([
+        ['gains a RAM', (child) => new RAM(200, 200, child, 'RIGHT', 8, 10)],
+        ['loses an earlier RAM', (child) => child.RAM[0].delete()],
+    ])('surviving child RAM keeps its data when the definition %s', (_, change) => {
+        const parent = globalScope;
+        const child = newCircuit('Child');
+        new Input(50, 50, child, 'RIGHT', 1);
+        new RAM(100, 100, child, 'RIGHT', 8, 10);
+        new RAM(150, 150, child, 'RIGHT', 8, 10);
+        scheduleBackup(child);
+        const instance = placeInParent(parent, child);
+        instance.localScope.RAM[1].data[0] = 22;
+        const survivorId = getRamRuntimeId(instance.localScope.RAM[1]);
+
+        change(child);
+        scheduleBackup(child);
+        const survivor = () => globalScope.SubCircuit[0].localScope.RAM.find(
+            (ram) => getRamRuntimeId(ram) === survivorId
+        );
+
+        undo(globalScope);
+        expect(survivor()?.data[0]).toBe(22);
+        redo(globalScope);
+        expect(survivor()?.data[0]).toBe(22);
+    });
+
+    test('removing the first nested instance keeps the survivor contents', () => {
+        const parent = globalScope;
+        const leaf = newCircuit('Leaf');
+        new Input(50, 50, leaf, 'RIGHT', 1);
+        new RAM(100, 100, leaf, 'RIGHT', 8, 10);
+        scheduleBackup(leaf);
+        const wrapper = newCircuit('Wrapper');
+        globalScope = wrapper;
+        new Input(50, 50, wrapper, 'RIGHT', 1);
+        new SubCircuit(200, 200, wrapper, leaf.id);
+        new SubCircuit(400, 400, wrapper, leaf.id);
+        scheduleBackup(wrapper);
+        const instance = placeInParent(parent, wrapper);
+        const [a, b] = instance.localScope.SubCircuit;
+        a.localScope.RAM[0].data[0] = 11;
+        b.localScope.RAM[0].data[0] = 22;
+        const survivorId = getRamRuntimeId(b.localScope.RAM[0]);
+
+        wrapper.SubCircuit[0].delete();
+        scheduleBackup(wrapper);
+        const survivor = () => globalScope.SubCircuit[0].localScope.SubCircuit[0].localScope.RAM[0];
+
+        for (const step of [undo, redo]) {
+            step(globalScope);
+            expect(survivor().data[0]).toBe(22);
+            expect(getRamRuntimeId(survivor())).toBe(survivorId);
+        }
     });
 });

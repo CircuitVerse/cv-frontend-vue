@@ -11,7 +11,7 @@ import {
   forceResetNodesSet,
 } from "./engine";
 import { loadScope } from "./data/load";
-import { snapshotDeletedSubCircuit } from "./data/ramState";
+import { linkInstanceToDefinition, snapshotDeletedSubCircuit } from "./data/ramState";
 import { showError } from "./utils";
 
 import Node, { findNode } from "./node";
@@ -222,6 +222,7 @@ export default class SubCircuit extends CircuitElement {
   buildCircuit(): void {
     const subcircuitScope = scopeList[this.id];
     loadScope(this.localScope, this.data);
+    linkInstanceToDefinition(this.localScope, scopeList[this.id]);
     this.localScope.name = this.data.name;
     this.lastUpdated = this.localScope.timeStamp;
     updateSimulationSet(true);
@@ -270,6 +271,7 @@ export default class SubCircuit extends CircuitElement {
     this.data = JSON.parse(scheduleBackup(scopeList[this.id]));
     this.localScope = new Scope(this.data.name);
     loadScope(this.localScope, this.data);
+    linkInstanceToDefinition(this.localScope, scopeList[this.id]);
     this.lastUpdated = this.localScope.timeStamp;
     this.scope.timeStamp = this.localScope.timeStamp;
   }
