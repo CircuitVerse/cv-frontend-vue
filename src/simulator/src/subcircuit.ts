@@ -11,6 +11,7 @@ import {
   forceResetNodesSet,
 } from "./engine";
 import { loadScope } from "./data/load";
+import { snapshotDeletedSubCircuit } from "./data/ramState";
 import { showError } from "./utils";
 
 import Node, { findNode } from "./node";
@@ -496,6 +497,11 @@ export default class SubCircuit extends CircuitElement {
   dblclick(): void {
     if (this.elementHover) return;
     switchCircuit(this.id);
+  }
+
+  delete(): void {
+    snapshotDeletedSubCircuit(this.scope, this.localScope);
+    super.delete();
   }
 
   /**

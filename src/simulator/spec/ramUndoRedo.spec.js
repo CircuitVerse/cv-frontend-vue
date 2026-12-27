@@ -15,6 +15,8 @@ import load from '../src/data/load';
 import { generateSaveData } from '../src/data/save';
 import { getRamRuntimeId } from '../src/data/ramState';
 import { copy, cut, paste } from '../src/events';
+import Input from '../src/modules/Input';
+import SubCircuit from '../src/subcircuit';
 import RAM from '../src/sequential/RAM';
 import EEPROM from '../src/sequential/EEPROM';
 import AndGate from '../src/modules/AndGate';
@@ -30,6 +32,17 @@ vi.mock('codemirror', async (importOriginal) => {
 vi.mock('codemirror-editor-vue3', () => ({
     defineSimpleMode: vi.fn(),
 }));
+
+// Scope IDs are random numbers, so inspect RAM entries rather than the whole string.
+function expectNoRamData(json) {
+    const parsed = JSON.parse(json);
+    const rams = [parsed, ...(parsed.scopes ?? [])].flatMap((scope) => scope.RAM ?? []);
+    expect(rams.length).toBeGreaterThan(0);
+    for (const ram of rams) {
+        expect(ram).not.toHaveProperty('data');
+        expect(ram.customData.constructorParamaters).toHaveLength(3);
+    }
+}
 
 describe('RAM undo/redo preservation', () => {
     beforeAll(() => {
@@ -251,21 +264,18 @@ describe('RAM undo/redo preservation', () => {
         scheduleBackup(globalScope);
 
         const backupJson = JSON.stringify(backUp(globalScope));
-        expect(backupJson).not.toContain('111');
-        expect(backupJson).not.toContain('222');
         expect(backupJson).not.toContain('runtimeId');
+        expectNoRamData(backupJson);
 
         const saveJson = await generateSaveData('RamTestProject', false);
         expect(typeof saveJson).toBe('string');
-        expect(saveJson).not.toContain('111');
-        expect(saveJson).not.toContain('222');
         expect(saveJson).not.toContain('runtimeId');
+        expectNoRamData(saveJson);
 
         const clipboardJson = copy([globalScope.RAM[0]], false);
         expect(clipboardJson).toBeDefined();
-        expect(clipboardJson).not.toContain('111');
-        expect(clipboardJson).not.toContain('222');
         expect(clipboardJson).not.toContain('runtimeId');
+        expectNoRamData(clipboardJson);
 
         // Original RAM retains its data and runtime identity after copy()
         expect(globalScope.RAM[0].data.slice(0, 2)).toEqual([111, 222]);
@@ -291,6 +301,7 @@ describe('RAM undo/redo preservation', () => {
 
         const cutJson = cut([ram1]);
         expect(cutJson).toBeDefined();
+        expectNoRamData(cutJson);
         expect(cutJson).not.toContain('15');
         scheduleBackup(globalScope);
 
@@ -341,5 +352,48 @@ describe('RAM undo/redo preservation', () => {
         expect(globalScope.EEPROM[0].data.slice(0, 2)).toEqual([7, 8]);
         redo(globalScope);
         expect(globalScope.EEPROM[0].data.slice(0, 2)).toEqual([7, 8]);
+    });
+
+    test('two undos and two redos across a width change keep written data', () => {
+        const ram = new RAM(100, 100, globalScope, 'RIGHT', 8, 10);
+        scheduleBackup(globalScope);
+        ram.newBitWidth(16);
+        scheduleBackup(globalScope);
+        ram.data[0] = 0x1234;
+        new AndGate(250, 100, globalScope, 'RIGHT', 2, 1);
+        scheduleBackup(globalScope);
+
+        undo(globalScope);
+        undo(globalScope);
+        redo(globalScope);
+        redo(globalScope);
+        expect(globalScope.RAM[0].data[0]).toBe(0x1234);
+    });
+
+    test('RAM inside a subcircuit instance survives parent undo, redo and deletion', () => {
+        const parent = globalScope;
+        const child = newCircuit('Child');
+        new Input(50, 50, child, 'RIGHT', 1);
+        new RAM(100, 100, child, 'RIGHT', 8, 10);
+        scheduleBackup(child);
+
+        globalScope = parent;
+        const instance = new SubCircuit(300, 300, parent, child.id);
+        scheduleBackup(parent);
+        new AndGate(250, 100, parent, 'RIGHT', 2, 1);
+        scheduleBackup(parent);
+        instance.localScope.RAM[0].data[0] = 66;
+        const stored = () => globalScope.SubCircuit[0]?.localScope.RAM[0].data[0];
+
+        undo(globalScope);
+        expect(stored()).toBe(66);
+        redo(globalScope);
+        expect(stored()).toBe(66);
+
+        globalScope.SubCircuit[0].localScope.RAM[0].data[0] = 67;
+        globalScope.SubCircuit[0].delete();
+        scheduleBackup(globalScope);
+        undo(globalScope);
+        expect(stored()).toBe(67);
     });
 });

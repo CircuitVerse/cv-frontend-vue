@@ -8,11 +8,11 @@ export interface RamLike {
   data: (number | undefined)[];
 }
 
-interface RamSnapshot {
-  data: (number | undefined)[];
-  bitWidth: number;
-  addressWidth: number;
-}
+// Contents per width configuration, so snapshotting a RAM at one width
+// never overwrites what it held at another.
+type RamSnapshot = Map<string, (number | undefined)[]>;
+
+const widthKey = (ram: RamLike) => `${ram.bitWidth}:${ram.addressWidth}`;
 
 interface RamScopeHistory {
   backupIds: number[][];
@@ -25,8 +25,15 @@ const scopeRamHistory = new WeakMap<object, RamScopeHistory>();
 let nextRamInstanceId = 1;
 
 function getScopeRams(scope: Scope | undefined): RamLike[] {
-  const rams = (scope as (Scope & { RAM?: RamLike[] }) | undefined)?.RAM;
-  return Array.isArray(rams) ? rams : [];
+  const { RAM, SubCircuit } = (scope ?? {}) as {
+    RAM?: RamLike[];
+    SubCircuit?: { localScope?: Scope }[];
+  };
+  // Each subcircuit instance holds its own RAMs in its localScope.
+  return [
+    ...(RAM ?? []),
+    ...(SubCircuit ?? []).flatMap((sub) => getScopeRams(sub.localScope)),
+  ];
 }
 
 function getOrCreateScopeHistory(scope: Scope): RamScopeHistory {
@@ -57,11 +64,9 @@ export function getRamRuntimeId(ram: object): number {
 
 function snapshotRam(ram: RamLike, snapshots: Map<number, RamSnapshot>): number {
   const id = getRamRuntimeId(ram);
-  snapshots.set(id, {
-    data: ram.data.slice(),
-    bitWidth: ram.bitWidth,
-    addressWidth: ram.addressWidth,
-  });
+  const snapshot: RamSnapshot = snapshots.get(id) ?? new Map();
+  snapshot.set(widthKey(ram), ram.data.slice());
+  snapshots.set(id, snapshot);
   return id;
 }
 
@@ -82,6 +87,16 @@ export function snapshotDeletedRam(ram: RamLike): void {
   if (ram.objectType !== "RAM" || !ram.scope) return;
   const state = getOrCreateScopeHistory(ram.scope);
   snapshotRam(ram, state.snapshots);
+}
+
+/**
+ * Captures the RAMs inside a subcircuit instance right before it is deleted.
+ */
+export function snapshotDeletedSubCircuit(parent: Scope, localScope: Scope): void {
+  const state = getOrCreateScopeHistory(parent);
+  for (const ram of getScopeRams(localScope)) {
+    snapshotRam(ram, state.snapshots);
+  }
 }
 
 /**
@@ -126,13 +141,9 @@ function restoreRamsFromIds(
     const id = targetIds[i];
     ramInstanceIds.set(rebuiltRam, id);
 
-    const snapshot = snapshots.get(id);
-    if (
-      snapshot &&
-      snapshot.bitWidth === rebuiltRam.bitWidth &&
-      snapshot.addressWidth === rebuiltRam.addressWidth
-    ) {
-      rebuiltRam.data = snapshot.data.slice();
+    const data = snapshots.get(id)?.get(widthKey(rebuiltRam));
+    if (data) {
+      rebuiltRam.data = data.slice();
     }
   }
 }
