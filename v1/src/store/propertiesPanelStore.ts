@@ -4,6 +4,7 @@ import { tempBuffer } from "#/simulator/src/layoutMode";
 
 export const usePropertiesPanelStore = defineStore("propertiesPanelStore", () => {
   const inLayoutMode = ref(false);
+  const lightMode = ref(false);
   const panelBodyHeader = ref("PROJECT PROPERTIES");
   const propertiesPanelObj = ref(undefined);
   const panelType = ref(1); // default is panel type 2 (project properties)
@@ -15,6 +16,7 @@ export const usePropertiesPanelStore = defineStore("propertiesPanelStore", () =>
 
   return {
     inLayoutMode,
+    lightMode,
     panelBodyHeader,
     propertiesPanelObj,
     panelType,

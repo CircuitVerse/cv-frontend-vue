@@ -66,7 +66,7 @@ export default class Multiplexer extends CircuitElement {
      * function to change control signal of the element
      */
     changeControlSignalSize(size) {
-        if (size === undefined || size < 1 || size > 32) return
+        if (size === undefined || size < 1 || size > 10) return
         if (this.controlSignalSize === size) return
         const obj = new Multiplexer(
             this.x,
@@ -101,6 +101,7 @@ export default class Multiplexer extends CircuitElement {
     isResolvable() {
         if (
             this.controlSignalInput.value !== undefined &&
+            this.inp[this.controlSignalInput.value] !== undefined &&
             this.inp[this.controlSignalInput.value].value !== undefined
         )
             return true

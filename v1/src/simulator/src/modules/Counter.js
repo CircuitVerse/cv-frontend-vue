@@ -72,11 +72,15 @@ export default class Counter extends CircuitElement {
                 : (1 << this.bitWidth) - 1
         var outputValue = this.value
 
-        // Increase value when clock is raised
-        if (this.clock.value != this.prevClockState && this.clock.value == 1) {
-            outputValue++
+        // Skip while the clock is undefined (e.g. after a forced reset),
+        // so it settling back to 1 isn't taken as a rising edge.
+        if (this.clock.value !== undefined) {
+            // Increase value when clock is raised
+            if (this.clock.value != this.prevClockState && this.clock.value == 1) {
+                outputValue++
+            }
+            this.prevClockState = this.clock.value
         }
-        this.prevClockState = this.clock.value
 
         // Limit to the effective maximum value; this also accounts for bitWidth changes.
         outputValue = outputValue % (maxValue + 1)
@@ -156,12 +160,20 @@ export default class Counter extends CircuitElement {
       output reg zero;
       input [WIDTH-1:0] max;
       input clk, rst;
+      reg settled_clk;
     
       initial
         val = 0;
     
-      always @ (val)
-        if (val == 0)
+      // Observe the clock after nonblocking count updates have settled.
+      // This prevents false Zero edges in event-driven simulation only.
+      // Synthesis reduces settled_clk to a wire; it does not prevent hardware glitches.
+      // Count initialization also samples clocks that start high.
+      always @ (clk or val)
+        settled_clk <= clk;
+
+      always @ (*)
+        if (settled_clk && val == 0)
           zero = 1;
         else
           zero = 0;

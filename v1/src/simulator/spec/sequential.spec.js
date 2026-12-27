@@ -3,6 +3,10 @@ import load from '../src/data/load';
 import circuitData from './circuits/sequential-circuitdata.json';
 import testData from './testData/sequential-testdata.json';
 import { runAll } from '../src/testbench';
+import { play } from '../src/engine';
+import Input from '../src/modules/Input';
+import DflipFlop from '../src/sequential/DflipFlop';
+import Counter from '../src/modules/Counter';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
 import { createRouter, createWebHistory } from 'vue-router';
@@ -101,5 +105,26 @@ describe('Simulator Sequential Element Testing', () => {
     test('T Flip Flop working', () => {
         const result = runAll(testData.TFlipFlop);
         expect(result.summary.passed).toBe(4);
+    });
+
+    test('Counter fed by a flip-flop does not count on a forced reset', () => {
+        const clk = new Input(0, 0, globalScope, 'RIGHT', 1);
+        const high = new Input(0, 100, globalScope, 'RIGHT', 1);
+        const dff = new DflipFlop(100, 50, globalScope);
+        const counter = new Counter(200, 50, globalScope);
+        clk.output1.connect(dff.clockInp);
+        high.output1.connect(dff.dInp);
+        dff.qOutput.connect(counter.clock);
+
+        high.state = 1;
+        play(globalScope, true);
+        clk.state = 1;
+        play(globalScope);
+        expect(counter.value).toBe(1);
+
+        // Edits force a reset while the clock is still high
+        play(globalScope, true);
+        play(globalScope, true);
+        expect(counter.value).toBe(1);
     });
 });
