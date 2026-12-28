@@ -90,14 +90,14 @@ describe('data dir working', () => {
     });
 });
 
-describe('Bit converter input events', () => {
+describe.each([0, 1])('Bit converter input events in dialog %i', (dialogIndex) => {
     test.each([
         ['decimalInput', '42'],
         ['binaryInput', '101010'],
         ['bcdInput', '01000010'],
         ['octalInput', '52'],
         ['hexInput', '2a'],
-    ])('converts %s changes without a keyboard event', async (field, value) => {
+    ])('converts %s changes on input alone', async (field, value) => {
         const pinia = createPinia();
         setActivePinia(pinia);
         const wrapper = mount(HexBinDec, {
@@ -109,7 +109,11 @@ describe('Bit converter input events', () => {
         try {
             useState().dialogBox.hex_bin_dec_converter_dialog = true;
             await nextTick();
-            await wrapper.get(`#${field}`).setValue(value);
+            const inputs = wrapper.findAll(`#${field}`);
+            expect(inputs).toHaveLength(2);
+            const input = inputs[dialogIndex];
+            input.element.value = value;
+            await input.trigger('input');
 
             const expected = {
                 decimalInput: '42',
@@ -119,7 +123,11 @@ describe('Bit converter input events', () => {
                 hexInput: '0x2a',
             };
             for (const [id, converted] of Object.entries(expected)) {
-                if (id !== field) expect(wrapper.get(`#${id}`).element.value).toBe(converted);
+                if (id !== field) {
+                    for (const input of wrapper.findAll(`#${id}`)) {
+                        expect(input.element.value).toBe(converted);
+                    }
+                }
             }
         } finally {
             wrapper.unmount();
