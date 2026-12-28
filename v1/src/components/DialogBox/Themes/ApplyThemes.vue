@@ -301,7 +301,7 @@ function importCustomTheme(): void {
     fileInput.style.display = 'none'
     fileInput.addEventListener('change', (event) => {
         const file = (event.target as HTMLInputElement).files?.[0]
-        if (file && file.name.split('.')[1] === 'json') {
+        if (file && file.name.toLowerCase().endsWith('.json')) {
             const fr = new FileReader()
             fr.onload = receivedText
             fr.readAsText(file)
