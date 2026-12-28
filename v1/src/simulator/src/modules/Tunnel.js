@@ -86,6 +86,9 @@ export default class Tunnel extends CircuitElement {
             this.checked = false
             return
         }
+        if (this.inp1.value === undefined) {
+            return
+        }
         // Check for bitwidth error since it bypasses node's resolve() function which usually checks bitwidths
         for (const tunnel of this.scope.tunnelList[this.identifier]) {
             if (tunnel.inp1.bitWidth !== this.inp1.bitWidth) {
