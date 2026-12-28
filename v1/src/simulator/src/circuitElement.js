@@ -25,7 +25,12 @@ import { generateNodeName } from './verilogHelpers'
  * @category circuitElement
  */
 export default class CircuitElement {
+    /** @type {number} */
+    propagationDelay
+
     constructor(x, y, scope, dir, bitWidth) {
+        // Declaration above is type-only; keep the inherited prototype default.
+        delete this.propagationDelay
         // Data member initializations
         this.x = x
         this.y = y
@@ -52,8 +57,6 @@ export default class CircuitElement {
         this.downDimensionY = 10
 
         this.label = ''
-        /** @type {number} */
-        this.propagationDelay = this.propagationDelay
         this.scope = scope
         this.baseSetup()
 

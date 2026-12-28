@@ -71,16 +71,16 @@ export interface CustomSaveData {
   values?: Record<string, unknown>;
 }
 
-/** Shape returned by `saveObject()` and consumed by data/load. */
+/** Shape returned by `saveObject()` and consumed by data/load. SubCircuit omits some fields. */
 export interface SavedCircuitElement {
   x: number;
   y: number;
-  objectType: string;
+  objectType?: string;
   label: string;
-  direction: Direction;
+  direction?: Direction;
   labelDirection: Direction;
-  propagationDelay: number;
-  customData: CustomSaveData;
+  propagationDelay?: number;
+  customData?: CustomSaveData;
   subcircuitMetadata?: SubcircuitMetadata;
 }
 
