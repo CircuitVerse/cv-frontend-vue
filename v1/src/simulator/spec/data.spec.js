@@ -6,6 +6,8 @@ import decoderCircuitData from './circuits/Decoders-plexers-circuitdata.json';
 import { backUp, checkIfBackup, scheduleBackup } from '../src/data/backupCircuit';
 import { updateVerilogSource } from '../src/data/verilogMetadata';
 import plotArea from '../src/plotArea';
+import { SimulatorStore } from '#/store/SimulatorStore/SimulatorStore';
+import { useSynthesisStore } from '#/store/synthesisStore';
 import CodeMirror from 'codemirror/lib/codemirror.js';
 import generateVerilogCircuit, { setupCodeMirrorEnvironment, saveVerilogCode } from '../src/Verilog2CV';
 import undo from '../src/data/undo';
@@ -738,6 +740,12 @@ describe('data dir working', () => {
                 });
                 switchCircuit('901');
                 expect(buffer).toBe(sourceA);
+                // Unsaved draft in A is preserved when switching to B and back
+                buffer = 'module a; wire draftA; endmodule';
+                switchCircuit('902');
+                expect(buffer).toBe(sourceB);
+                switchCircuit('901');
+                expect(buffer).toBe('module a; wire draftA; endmodule');
                 switchCircuit('902');
                 expect(buffer).toBe(sourceB);
                 buffer = editedB;
@@ -787,12 +795,19 @@ describe('data dir working', () => {
                 switchCircuit('912');
                 const destination = globalScope;
                 buffer = 'unsaved B';
+                resetPlot.mockClear();
+                original.verilogMetadata.subCircuitScopeIds = ['913'];
+                scopeList['913'] = { id: '913' };
+                SimulatorStore().circuit_list.push({ id: '913', name: 'Sub', focussed: false, isVerilog: false });
                 resolveFetch({ ok: true, json: async () => ({
                     name: 'Compiled A',
                     devices: { a: { type: 'Input', net: 'a', bits: 1 } },
                     connectors: {}, subcircuits: {},
                 }) });
                 await pending;
+                expect(resetPlot).not.toHaveBeenCalled();
+                expect(scopeList['913']).toBeUndefined();
+                expect(SimulatorStore().circuit_list.some((c) => c.id === '913')).toBe(false);
                 expect(globalScope).toBe(destination);
                 expect(buffer).toBe('unsaved B');
                 expect(original.Input).toHaveLength(1);
@@ -811,6 +826,9 @@ describe('data dir working', () => {
                     expect(globalScope).toBe(destination);
                     expect(destination.name).toBe('B');
                     expect(buffer).toBe('unsaved B');
+                    expect(useSynthesisStore().messages.some((m) =>
+                        m.text.includes('Target circuit was closed before synthesis finished'),
+                    )).toBe(true);
                 } finally {
                     scopeList[original.id] = original;
                 }

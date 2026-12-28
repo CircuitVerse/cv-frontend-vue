@@ -29,7 +29,7 @@ import { toggleLayoutMode, layoutModeGet } from "./layoutMode";
 import { setProjectName } from "./data/save";
 import { changeClockEnable } from "./sequential";
 import { changeInputSize } from "./modules";
-import { resetVerilogCode, verilogModeGet, verilogModeSet } from "./Verilog2CV";
+import { clearVerilogDrafts, resetVerilogCode, saveVerilogDraft, verilogModeGet, verilogModeSet } from "./Verilog2CV";
 import { SimulatorStore } from "#/store/SimulatorStore/SimulatorStore";
 import { toRefs } from "vue";
 import { provideCircuitName } from "#/components/helpers/promptComponent/PromptComponent.vue";
@@ -59,6 +59,7 @@ export function resetScopeList() {
   const { circuit_list } = toRefs(simulatorStore);
   scopeList = {};
   circuit_list.value = [];
+  clearVerilogDrafts();
 }
 /**
  * Function used to change the current focusedCircuit
@@ -84,6 +85,9 @@ export function switchCircuit(id: string) {
   // globalScope.fixLayout();
   scheduleBackup();
   if (id === globalScope.id) return;
+  if (globalScope?.verilogMetadata?.isVerilogCircuit && verilogModeGet()) {
+    saveVerilogDraft(globalScope.id);
+  }
   // $(`.circuits`).removeClass('current')
   circuit_list.value.forEach((circuit) => (circuit.focussed ? (circuit.focussed = false) : null));
   simulationArea.lastSelected = undefined;
@@ -198,6 +202,27 @@ export async function createNewCircuitScope(
 
 export function circuitNameClicked() {
   simulationArea.lastSelected = globalScope.root;
+}
+
+export function removeCircuitTab(id: string) {
+  const simulatorStore = SimulatorStore();
+  const { circuit_list } = toRefs(simulatorStore);
+  const index = circuit_list.value.findIndex((circuit) => circuit.id == id);
+  if (index !== -1) {
+    circuit_list.value.splice(index, 1);
+  }
+}
+
+export function withConstructionScope<T>(scope: Scope, build: () => T): T {
+  const prev = globalScope;
+  globalScope = scope;
+  try {
+    return build();
+  } finally {
+    if (prev && scopeList[prev.id] === prev) {
+      globalScope = prev;
+    }
+  }
 }
 
 /**
