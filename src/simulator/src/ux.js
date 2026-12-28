@@ -356,6 +356,10 @@ $('#octalInput').on('keyup', () => {
 })
 
 
+export function clearPropertyAttributeListeners() {
+    $('.objectPropertyAttribute').unbind('change keyup paste click')
+}
+
 export function minimizePanel(panelSelector) {
     $(panelSelector + ' .minimize').trigger('click')
 }
