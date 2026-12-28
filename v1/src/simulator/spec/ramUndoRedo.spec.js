@@ -7,7 +7,7 @@ import i18n from '#/locales/i18n';
 import vuetify from '#/plugins/vuetify';
 import { routes } from '#/router';
 import { setup } from '../src/setup';
-import { newCircuit } from '../src/circuit';
+import { newCircuit, switchCircuit } from '../src/circuit';
 import { backUp, scheduleBackup } from '../src/data/backupCircuit';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
@@ -472,6 +472,53 @@ describe('RAM undo/redo preservation (v1)', () => {
             step(globalScope);
             expect(survivor().data[0]).toBe(22);
             expect(getRamRuntimeId(survivor())).toBe(survivorId);
+        }
+    });
+
+    // Edits `child` from its own tab, then returns and resets the parent.
+    function editChildThenReset(parent, child, edit) {
+        switchCircuit(child.id);
+        edit();
+        scheduleBackup(child);
+        child.timeStamp = Date.now() + 1000;
+        switchCircuit(parent.id);
+        parent.reset();
+    }
+
+    test.each([
+        ['a RAM', (child) => new RAM(200, 200, child, 'RIGHT', 8, 10)],
+        ['a nested subcircuit', (child, leaf) => new SubCircuit(400, 400, child, leaf.id)],
+    ])('instance RAM survives a reset rebuild that adds %s', (_, add) => {
+        const parent = globalScope;
+        const leaf = newCircuit('Leaf');
+        new Input(50, 50, leaf, 'RIGHT', 1);
+        new RAM(100, 100, leaf, 'RIGHT', 8, 10);
+        scheduleBackup(leaf);
+        const child = newCircuit('Child');
+        new Input(50, 50, child, 'RIGHT', 1);
+        new RAM(100, 100, child, 'RIGHT', 8, 10);
+        scheduleBackup(child);
+        const instance = placeInParent(parent, child);
+        instance.localScope.RAM[0].data[0] = 22;
+        const oldLocalScope = instance.localScope;
+
+        editChildThenReset(parent, child, () => add(child, leaf));
+        expect(instance.localScope).not.toBe(oldLocalScope);
+        expect(instance.localScope.RAM[0].data[0]).toBe(22);
+
+        // Written to the element that the older parent backups do not know about.
+        const added = () => {
+            const local = globalScope.SubCircuit[0].localScope;
+            return local.RAM[1] ?? local.SubCircuit[0].localScope.RAM[0];
+        };
+        added().data[0] = 33;
+        const addedId = getRamRuntimeId(added());
+
+        for (const step of [undo, redo]) {
+            step(globalScope);
+            expect(globalScope.SubCircuit[0].localScope.RAM[0].data[0]).toBe(22);
+            expect(added().data[0]).toBe(33);
+            expect(getRamRuntimeId(added())).toBe(addedId);
         }
     });
 });

@@ -12,7 +12,11 @@ import {
   forceResetNodesSet,
 } from "./engine";
 import { loadScope } from "./data/load";
-import { linkInstanceToDefinition, snapshotDeletedSubCircuit } from "./data/ramState";
+import {
+  carryOverInstanceState,
+  linkInstanceToDefinition,
+  snapshotDeletedSubCircuit,
+} from "./data/ramState";
 import { showError } from "./utils";
 
 import Node, { findNode } from "./node";
@@ -277,10 +281,12 @@ export default class SubCircuit extends CircuitElement implements ICircuitElemen
    * needs to be updated. This function does that.
    */
   reBuildCircuit(): void {
+    const previousScope = this.localScope;
     this.data = JSON.parse(scheduleBackup(scopeList[this.id]));
     this.localScope = new Scope(this.data.name);
     loadScope(this.localScope, this.data);
     linkInstanceToDefinition(this.localScope, scopeList[this.id]);
+    carryOverInstanceState(this.scope, previousScope, this.localScope);
     this.lastUpdated = this.localScope.timeStamp;
     this.scope.timeStamp = this.localScope.timeStamp;
   }
