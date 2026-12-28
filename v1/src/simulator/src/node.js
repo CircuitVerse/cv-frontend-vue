@@ -681,10 +681,19 @@ export default class Node {
 
         if (!simulationArea.mouseDown) {
             if (this.absX() != this.prevx || this.absY() != this.prevy) {
-                // Connect to any node
+                const isInitialPlacement =
+                    this.prevx === undefined && this.prevy === undefined
+                const isInSelectionGroup =
+                    simulationArea.multipleObjectSelections.length > 1 &&
+                    (simulationArea.multipleObjectSelections.includes(this) ||
+                        simulationArea.multipleObjectSelections.includes(
+                            this.parent
+                        ))
+
                 this.prevx = this.absX()
                 this.prevy = this.absY()
-                this.nodeConnect()
+
+                this.nodeConnect(isInitialPlacement && !isInSelectionGroup)
             }
         }
 
@@ -975,7 +984,7 @@ export default class Node {
      * else: it adds all the nodes onto the stack
      * and they are processed to generate verilog
      */
-    nodeConnect() {
+    nodeConnect(allowWireConvergence = true) {
         var x = this.absX()
         var y = this.absY()
         var n
@@ -1000,7 +1009,7 @@ export default class Node {
             }
         }
 
-        if (n == undefined) {
+        if (n == undefined && allowWireConvergence) {
             for (var i = 0; i < this.parent.scope.wires.length; i++) {
                 if (this.parent.scope.wires[i].checkConvergence(this)) {
                     var n = this
