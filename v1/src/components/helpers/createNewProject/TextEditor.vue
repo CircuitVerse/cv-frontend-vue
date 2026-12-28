@@ -62,7 +62,7 @@
                 "
             ></textarea>
         </div>
-        <editor-content v-else class="editor" :editor="editor" />
+      <EditorContent v-else class="editor" :editor="editor" />
 
         <div v-if="editor && !showSourceCode" class="footer">
             <span
@@ -153,7 +153,7 @@ watch(
       if (showSourceCode.value) {
         sourceCode.value = value
       } else if (editor.value.getHTML() !== value) {
-        editor.value.commands.setContent(value, false)
+        editor.value.commands.setContent(value)
       }
     },
 )
@@ -164,7 +164,7 @@ watch(showSourceCode, (value) => {
   if (value) {
     sourceCode.value = editor.value.getHTML()
   } else {
-    editor.value.commands.setContent(sourceCode.value, false)
+    editor.value.commands.setContent(sourceCode.value)
   }
 })
 
@@ -249,7 +249,12 @@ function toggleFullscreen() {
 function handleFullscreenChange() {
   if (showSourceCode.value) return
 
-  fullscreen.value = document.fullscreenElement !== null
+  const isFullscreen = document.fullscreenElement !== null
+
+  if (fullscreen.value !== isFullscreen) {
+    fullscreen.value = isFullscreen
+    emit('toggleFullscreen')
+  }
 }
 </script>
 
