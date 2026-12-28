@@ -12,20 +12,12 @@
 
 <script lang="ts" setup>
 import { computed } from 'vue'
+import { getHelpLink } from '../../../utils/helpLink'
 
 const props = defineProps({
     obj: { type: Object, default: undefined },
 })
-const helplink = computed(() => {
-	const link = props.obj?.helplink
-	if (typeof link !== 'string') return undefined
-	try {
-		const url = new URL(link)
-		return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : undefined
-	} catch {
-		return undefined
-	}
-})
+const helplink = computed(() => getHelpLink(props.obj?.helplink))
 function helpButtonClick() {
 	const link = helplink.value
 	if (link) window.open(link, '_blank', 'noopener,noreferrer')
