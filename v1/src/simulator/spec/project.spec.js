@@ -251,6 +251,7 @@ describe('project recovery and offline persistence (v1)', () => {
             expect(load).toHaveBeenCalledOnce();
             expect(globalScope).not.toBe(activeScope);
             expect(globalScope.id).toBe(gatesCircuitData.focussedCircuit);
+            expect(globalScope.AndGate).toHaveLength(1);
             expect(getProjectName()).toBe('Recovered Gate Project');
             expect(localStorage.getItem('recover')).toBeNull();
             expect(showMessageSpy).toHaveBeenCalledWith(
@@ -300,6 +301,7 @@ describe('project recovery and offline persistence (v1)', () => {
             expect(parsed.name).toBe('Offline Gate Project');
             expect(parsed.projectId).toBe('offline-save-1');
             expect(parsed.focussedCircuit).toBe(globalScope.id);
+            expect(parsed.simulatorVersion).toBe('v1');
             expect(Array.isArray(parsed.scopes)).toBe(true);
             expect(parsed.scopes).toHaveLength(expectedScopeCount);
             expect(Array.isArray(parsed.orderedTabs)).toBe(true);
