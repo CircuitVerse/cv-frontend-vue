@@ -40,6 +40,9 @@ const ramInstanceIds = new WeakMap<object, number>();
 const scopeRamHistory = new WeakMap<object, RamScopeHistory>();
 let nextRamInstanceId = 1;
 const definitionOrigins = new WeakMap<object, number>();
+// Elements each instance scope has held, so one that leaves the definition and
+// comes back through undo keeps its identity.
+const instanceElements = new WeakMap<Scope, Map<number | undefined, object>>();
 // Each manual width change gets a new revision, which undo and redo restore, so
 // saved contents return through history but not by editing the width back.
 const widthRevisions = new WeakMap<object, number>();
@@ -47,13 +50,6 @@ let nextWidthRevision = 1;
 
 export function startRamWidthRevision(ram: object): void {
   widthRevisions.set(ram, nextWidthRevision++);
-}
-// Data arrays of instance RAMs left empty by a rebuild at a different width.
-const uncarriedData = new WeakMap<object, unknown[]>();
-
-// True until the RAM is written to or cleared (clearing replaces the array).
-function isAwaitingRestore(ram: RamLike): boolean {
-  return uncarriedData.get(ram) === ram.data && !ram.data.some((value) => value !== undefined);
 }
 
 // Each subcircuit instance holds its own RAMs in its localScope.
@@ -109,10 +105,7 @@ export function getRamRuntimeId(ram: object): number {
 function snapshotRam(ram: RamLike, snapshots: Map<number, RamSnapshot>): number {
   const id = getRamRuntimeId(ram);
   const snapshot: RamSnapshot = snapshots.get(id) ?? new Map();
-  // An empty rebuilt RAM must not replace contents saved at this width.
-  if (!isAwaitingRestore(ram) || !snapshot.has(widthKey(ram))) {
-    snapshot.set(widthKey(ram), ram.data.slice());
-  }
+  snapshot.set(widthKey(ram), ram.data.slice());
   snapshots.set(id, snapshot);
   return id;
 }
@@ -154,31 +147,37 @@ export function linkInstanceToDefinition(localScope: Scope, definition: Scope): 
   }
 }
 
-function copyInstanceState(previous: Scope | undefined, next: Scope | undefined): void {
+function copyInstanceState(
+  previous: Scope,
+  next: Scope,
+  snapshots: Map<number, RamSnapshot>,
+): void {
   const before = getScopeParts(previous);
   const after = getScopeParts(next);
-  const findPrevious = <T extends object>(elements: T[], element: object) => {
-    const origin = definitionOrigins.get(element);
-    return elements.find((old) => definitionOrigins.get(old) === origin);
-  };
+  const known = new Map(instanceElements.get(previous));
+  for (const element of [...before.rams, ...before.subs]) {
+    known.set(definitionOrigins.get(element), element);
+  }
+  instanceElements.set(next, known);
+  const findPrevious = <T>(element: object) =>
+    known.get(definitionOrigins.get(element)) as T | undefined;
 
   for (const ram of after.rams) {
-    const old = findPrevious(before.rams, ram);
+    const old = findPrevious<RamLike>(ram);
     if (!old) continue;
-    ramInstanceIds.set(ram, getRamRuntimeId(old));
-    const sameWidth = widthKey(old) === widthKey(ram);
-    if (sameWidth) {
-      ram.data = old.data.slice();
-    }
-    if (!sameWidth || isAwaitingRestore(old)) {
-      uncarriedData.set(ram, ram.data);
+    const id = getRamRuntimeId(old);
+    ramInstanceIds.set(ram, id);
+    // At another width, use what was saved the last time it had this one.
+    const data = widthKey(old) === widthKey(ram) ? old.data : snapshots.get(id)?.get(widthKey(ram));
+    if (data) {
+      ram.data = data.slice();
     }
   }
   for (const sub of after.subs) {
-    const old = findPrevious(before.subs, sub);
-    if (!old) continue;
+    const old = findPrevious<{ localScope?: Scope }>(sub);
+    if (!old?.localScope || !sub.localScope) continue;
     ramInstanceIds.set(sub, getRamRuntimeId(old));
-    copyInstanceState(old.localScope, sub.localScope);
+    copyInstanceState(old.localScope, sub.localScope, snapshots);
   }
 }
 
@@ -188,7 +187,7 @@ function copyInstanceState(previous: Scope | undefined, next: Scope | undefined)
  */
 export function carryOverInstanceState(parent: Scope, previous: Scope, next: Scope): void {
   snapshotDeletedSubCircuit(parent, previous);
-  copyInstanceState(previous, next);
+  copyInstanceState(previous, next, getOrCreateScopeHistory(parent).snapshots);
 }
 
 /**

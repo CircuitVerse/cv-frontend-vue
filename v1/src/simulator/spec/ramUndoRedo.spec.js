@@ -560,9 +560,14 @@ describe('RAM undo/redo preservation (v1)', () => {
             resetParent();
             switchCircuit(parent.id);
 
+            // Restored by the rebuild itself, and safe from a later write.
+            expect(instance.localScope.RAM[0].data[0]).toBe(expected);
+            instance.localScope.RAM[0].data[1] = 7;
+
             for (const step of [undo, redo]) {
                 step(globalScope);
-                expect(globalScope.SubCircuit[0].localScope.RAM[0].data[0]).toBe(expected);
+                const { data } = globalScope.SubCircuit[0].localScope.RAM[0];
+                expect([data[0], data[1]]).toEqual([expected, 7]);
             }
         });
     });
@@ -582,5 +587,31 @@ describe('RAM undo/redo preservation (v1)', () => {
 
         undo(globalScope);
         expect(globalScope.SubCircuit[0].localScope.RAM[0].data[0]).toBeUndefined();
+    });
+
+    test('undoing the removal of a definition RAM restores it on rebuild', () => {
+        const parent = globalScope;
+        const child = newCircuit('Child');
+        new Input(50, 50, child, 'RIGHT', 1);
+        new RAM(100, 100, child, 'RIGHT', 8, 10);
+        scheduleBackup(child);
+        const instance = placeInParent(parent, child);
+        instance.localScope.RAM[0].data[0] = 22;
+
+        let time = Date.now();
+        const inChild = (edit) => {
+            switchCircuit(child.id);
+            edit();
+            globalScope.timeStamp = time += 1000;
+            switchCircuit(parent.id);
+            parent.reset();
+        };
+        inChild(() => {
+            globalScope.RAM[0].delete();
+            scheduleBackup(globalScope);
+        });
+        expect(instance.localScope.RAM).toHaveLength(0);
+        inChild(() => undo(globalScope));
+        expect(instance.localScope.RAM[0].data[0]).toBe(22);
     });
 });
