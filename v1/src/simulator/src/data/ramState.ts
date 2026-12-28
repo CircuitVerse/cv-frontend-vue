@@ -37,6 +37,13 @@ const ramInstanceIds = new WeakMap<object, number>();
 const scopeRamHistory = new WeakMap<object, RamScopeHistory>();
 let nextRamInstanceId = 1;
 const definitionOrigins = new WeakMap<object, number>();
+// Data arrays of instance RAMs left empty by a rebuild at a different width.
+const uncarriedData = new WeakMap<object, unknown[]>();
+
+// True until the RAM is written to or cleared (clearing replaces the array).
+function isAwaitingRestore(ram: RamLike): boolean {
+  return uncarriedData.get(ram) === ram.data && !ram.data.some((value) => value !== undefined);
+}
 
 // Each subcircuit instance holds its own RAMs in its localScope.
 function getScopeParts(scope: Scope | undefined) {
@@ -91,7 +98,10 @@ export function getRamRuntimeId(ram: object): number {
 function snapshotRam(ram: RamLike, snapshots: Map<number, RamSnapshot>): number {
   const id = getRamRuntimeId(ram);
   const snapshot: RamSnapshot = snapshots.get(id) ?? new Map();
-  snapshot.set(widthKey(ram), ram.data.slice());
+  // An empty rebuilt RAM must not replace contents saved at this width.
+  if (!isAwaitingRestore(ram) || !snapshot.has(widthKey(ram))) {
+    snapshot.set(widthKey(ram), ram.data.slice());
+  }
   snapshots.set(id, snapshot);
   return id;
 }
@@ -141,8 +151,12 @@ function copyInstanceState(previous: Scope | undefined, next: Scope | undefined)
     const old = findPrevious(before.rams, ram);
     if (!old) continue;
     ramInstanceIds.set(ram, getRamRuntimeId(old));
-    if (widthKey(old) === widthKey(ram)) {
+    const sameWidth = widthKey(old) === widthKey(ram);
+    if (sameWidth) {
       ram.data = old.data.slice();
+    }
+    if (!sameWidth || isAwaitingRestore(old)) {
+      uncarriedData.set(ram, ram.data);
     }
   }
   for (const sub of after.subs) {

@@ -534,4 +534,50 @@ describe('RAM undo/redo preservation', () => {
             expect(getRamRuntimeId(added())).toBe(addedId);
         }
     });
+
+    test.each([
+        ['bit width', 'newBitWidth', 16, 8, false],
+        ['address width', 'changeAddressWidth', 4, 10, false],
+        ['bit width, with another rebuild in between', 'newBitWidth', 16, 8, true],
+    ])('parent undo restores instance RAM after a %s round trip', (_, method, other, original, extra) => {
+        const parent = globalScope;
+        const child = newCircuit('Child');
+        new Input(50, 50, child, 'RIGHT', 1);
+        new RAM(100, 100, child, 'RIGHT', 8, 10);
+        scheduleBackup(child);
+        const instance = placeInParent(parent, child);
+        instance.localScope.RAM[0].data[0] = 22;
+
+        const rebuild = (edit) => {
+            editChildThenReset(parent, child, edit);
+            child.timeStamp = 0;
+        };
+        rebuild(() => child.RAM[0][method](other));
+        rebuild(() => child.RAM[0][method](original));
+        if (extra) rebuild(() => new AndGate(300, 300, child, 'RIGHT', 2, 1));
+        // A width change still clears the live RAM until history is used.
+        expect(instance.localScope.RAM[0].data[0]).toBeUndefined();
+
+        for (const step of [undo, redo]) {
+            step(globalScope);
+            expect(globalScope.SubCircuit[0].localScope.RAM[0].data[0]).toBe(22);
+        }
+    });
+
+    test('an explicit clear of instance RAM is not reverted by undo', () => {
+        const parent = globalScope;
+        const child = newCircuit('Child');
+        new Input(50, 50, child, 'RIGHT', 1);
+        new RAM(100, 100, child, 'RIGHT', 8, 10);
+        scheduleBackup(child);
+        const instance = placeInParent(parent, child);
+        instance.localScope.RAM[0].data[0] = 22;
+        scheduleBackup(parent);
+        new AndGate(350, 100, parent, 'RIGHT', 2, 1);
+        scheduleBackup(parent);
+        instance.localScope.RAM[0].clearData();
+
+        undo(globalScope);
+        expect(globalScope.SubCircuit[0].localScope.RAM[0].data[0]).toBeUndefined();
+    });
 });
