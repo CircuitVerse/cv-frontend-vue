@@ -5,6 +5,18 @@ interface Position {
   y: number;
 }
 
+const dragElementListeners = new WeakMap<HTMLElement, (event: MouseEvent) => void>();
+const dragSelectorListeners = new Map<string, (event: MouseEvent) => void>();
+
+function applyDragStacking(dragElement: HTMLElement): void {
+  document.querySelectorAll<HTMLElement>(".draggable-panel").forEach((panel) => {
+    if (panel !== dragElement) {
+      panel.style.zIndex = "98";
+    }
+  });
+  dragElement.style.zIndex = "99";
+}
+
 function pinElementPosition(element: HTMLElement, positions: WeakMap<HTMLElement, Position>): void {
   if (!positions.has(element)) {
     const rect = element.getBoundingClientRect();
@@ -47,10 +59,10 @@ function disableSelection(element: HTMLElement): void {
 
 /**
  * Make an element draggable within a specified container.
- * @param {HTMLElement} targetEl - Element that triggers the drag event.
- * @param {HTMLElement} DragEl - Element to be dragged.
+ * @param {HTMLElement|string} targetEl - Element that triggers the drag event.
+ * @param {HTMLElement|string} DragEl - Element to be dragged.
  */
-export function dragging(targetEl: HTMLElement, DragEl: HTMLElement): void {
+export function dragging(targetEl: HTMLElement | string, DragEl: HTMLElement | string): void {
   // WeakMap to store the position of each dragged element
   const positions = new WeakMap<HTMLElement, Position>();
 
@@ -91,12 +103,33 @@ export function dragging(targetEl: HTMLElement, DragEl: HTMLElement): void {
     ],
   });
 
-  $(DragEl)
-    .off("mousedown.dragging")
-    .on("mousedown.dragging", () => {
-      $(`.draggable-panel:not(${DragEl})`).css("z-index", "99");
-      $(DragEl).css("z-index", "99");
-    });
+  if (typeof DragEl === "string") {
+    const previousListener = dragSelectorListeners.get(DragEl);
+    if (previousListener) {
+      document.removeEventListener("mousedown", previousListener);
+    }
+    const listener = (event: MouseEvent) => {
+      if (!(event.target instanceof Element)) return;
+      const dragElement = event.target.closest<HTMLElement>(DragEl);
+      if (dragElement) {
+        applyDragStacking(dragElement);
+      }
+    };
+    document.addEventListener("mousedown", listener);
+    dragSelectorListeners.set(DragEl, listener);
+  } else {
+    const previousListener = dragElementListeners.get(DragEl);
+    if (previousListener) {
+      DragEl.removeEventListener("mousedown", previousListener);
+    }
+    const listener = (event: MouseEvent) => {
+      if (event.target instanceof Node && (DragEl === event.target || DragEl.contains(event.target))) {
+        applyDragStacking(DragEl);
+      }
+    };
+    DragEl.addEventListener("mousedown", listener);
+    dragElementListeners.set(DragEl, listener);
+  }
 
   let panelElements = document.querySelectorAll(
     ".elementPanel, .layoutElementPanel, #moduleProperty, #layoutDialog, #verilogEditorPanel, .timing-diagram-panel, .testbench-manual-panel, .quick-btn",
