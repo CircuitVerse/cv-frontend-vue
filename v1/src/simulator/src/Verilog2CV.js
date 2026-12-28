@@ -111,9 +111,14 @@ export function clearVerilogDrafts() {
     verilogDrafts.clear()
 }
 
-export function resetVerilogCode() {
+export function restoreVerilogDraft() {
     const draft = verilogDrafts.get(String(globalScope.id))
     editor.setValue(draft !== undefined ? draft : globalScope.verilogMetadata.code)
+}
+
+export function resetVerilogCode() {
+    verilogDrafts.delete(String(globalScope.id))
+    editor.setValue(globalScope.verilogMetadata.code)
 }
 
 function withSynthesisScope(scope, build) {
@@ -161,7 +166,7 @@ export function verilogModeSet(mode) {
             showProperties(undefined)
             showProperties(simulationArea.lastSelected)
         }
-        resetVerilogCode()
+        restoreVerilogDraft()
     } else {
         getVerilogStore().hideTerminal();
 

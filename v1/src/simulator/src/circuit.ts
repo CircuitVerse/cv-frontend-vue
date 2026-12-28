@@ -29,7 +29,7 @@ import { toggleLayoutMode, layoutModeGet } from "./layoutMode";
 import { setProjectName } from "./data/save";
 import { changeClockEnable } from "./sequential";
 import { changeInputSize } from "./modules";
-import { clearVerilogDrafts, resetVerilogCode, saveVerilogDraft, verilogModeGet, verilogModeSet } from "./Verilog2CV";
+import { clearVerilogDrafts, restoreVerilogDraft, saveVerilogDraft, verilogModeGet, verilogModeSet } from "./Verilog2CV";
 import { SimulatorStore } from "#/store/SimulatorStore/SimulatorStore";
 import { toRefs } from "vue";
 import { provideCircuitName } from "#/components/helpers/promptComponent/PromptComponent.vue";
@@ -96,7 +96,7 @@ export function switchCircuit(id: string) {
   globalScope = scopeList[id];
   if (globalScope.verilogMetadata.isVerilogCircuit) {
     if (verilogModeGet()) {
-      resetVerilogCode();
+      restoreVerilogDraft();
     } else {
       verilogModeSet(true);
     }

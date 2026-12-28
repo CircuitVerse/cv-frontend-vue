@@ -9,7 +9,7 @@ import plotArea from '../src/plotArea';
 import { SimulatorStore } from '#/store/SimulatorStore/SimulatorStore';
 import { useSynthesisStore } from '#/store/synthesisStore';
 import CodeMirror from 'codemirror/lib/codemirror.js';
-import generateVerilogCircuit, { setupCodeMirrorEnvironment, saveVerilogCode } from '../src/Verilog2CV';
+import generateVerilogCircuit, { setupCodeMirrorEnvironment, saveVerilogCode, resetVerilogCode } from '../src/Verilog2CV';
 import undo from '../src/data/undo';
 import redo from '../src/data/redo';
 import Scope, { newCircuit, scopeList, switchCircuit } from '../src/circuit';
@@ -746,6 +746,9 @@ describe('data dir working', () => {
                 expect(buffer).toBe(sourceB);
                 switchCircuit('901');
                 expect(buffer).toBe('module a; wire draftA; endmodule');
+                // Explicit Reset Code clears the draft and restores saved source
+                resetVerilogCode();
+                expect(buffer).toBe(sourceA);
                 switchCircuit('902');
                 expect(buffer).toBe(sourceB);
                 buffer = editedB;
