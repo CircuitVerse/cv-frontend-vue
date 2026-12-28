@@ -233,6 +233,32 @@ describe('project recovery and offline persistence (v0)', () => {
             }
         );
 
+        test('recovers circuit and removes recover entry when user confirms', async () => {
+            const activeScope = globalScope;
+            const recoveryPayload = JSON.stringify({
+                ...gatesCircuitData,
+                name: 'Recovered Gate Project',
+            });
+            localStorage.setItem('recover', recoveryPayload);
+            confirmOptionMock.mockResolvedValueOnce(true);
+
+            await recoverProject();
+
+            expect(confirmOptionMock).toHaveBeenCalledOnce();
+            expect(confirmOptionMock).toHaveBeenCalledWith(
+                'Would you like to recover: Recovered Gate Project?'
+            );
+            expect(load).toHaveBeenCalledOnce();
+            expect(globalScope).not.toBe(activeScope);
+            expect(globalScope.id).toBe(gatesCircuitData.focussedCircuit);
+            expect(getProjectName()).toBe('Recovered Gate Project');
+            expect(localStorage.getItem('recover')).toBeNull();
+            expect(showMessageSpy).toHaveBeenCalledWith(
+                'Project "Recovered Gate Project" recovered successfully'
+            );
+            expect(showErrorSpy).not.toHaveBeenCalled();
+        });
+
         test('preserves recovery data and reports error when loading fails', async () => {
             const recoveryPayload = JSON.stringify({
                 ...gatesCircuitData,
@@ -317,6 +343,13 @@ describe('project recovery and offline persistence (v0)', () => {
         });
 
         test('updates an existing offline project without creating duplicate projectList entries', async () => {
+            const otherPayload = JSON.stringify({ name: 'Other Offline Project', scopes: [] });
+            localStorage.setItem('other-project-id', otherPayload);
+            localStorage.setItem(
+                'projectList',
+                JSON.stringify({ 'other-project-id': 'Other Offline Project' })
+            );
+
             load(gatesCircuitData);
             window.projectId = 'offline-update-id';
 
@@ -329,8 +362,11 @@ describe('project recovery and offline persistence (v0)', () => {
             await saveOffline();
 
             const projectList = JSON.parse(localStorage.getItem('projectList'));
-            expect(Object.keys(projectList)).toEqual(['offline-update-id']);
-            expect(projectList['offline-update-id']).toBe('Updated Offline Name');
+            expect(projectList).toEqual({
+                'other-project-id': 'Other Offline Project',
+                'offline-update-id': 'Updated Offline Name',
+            });
+            expect(localStorage.getItem('other-project-id')).toBe(otherPayload);
 
             const parsed = JSON.parse(localStorage.getItem('offline-update-id'));
             expect(parsed.name).toBe('Updated Offline Name');
