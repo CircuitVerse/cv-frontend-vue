@@ -12,7 +12,8 @@ export interface RamLike {
 // never overwrites what it held at another.
 type RamSnapshot = Map<string, (number | undefined)[]>;
 
-const widthKey = (ram: RamLike) => `${ram.bitWidth}:${ram.addressWidth}`;
+const widthKey = (ram: RamLike) =>
+  `${ram.bitWidth}:${ram.addressWidth}:${widthRevisions.get(ram) ?? 0}`;
 
 // RAM IDs grouped by scope, so a RAM count change inside one subcircuit
 // does not stop the RAMs in other scopes from being restored.
@@ -20,6 +21,8 @@ interface RamRef {
   id: number;
   // ID of the definition element this was built from (subcircuit contents only).
   origin?: number;
+  // Width revision of a RAM owned by the scope.
+  revision?: number;
 }
 
 interface RamIds {
@@ -37,6 +40,14 @@ const ramInstanceIds = new WeakMap<object, number>();
 const scopeRamHistory = new WeakMap<object, RamScopeHistory>();
 let nextRamInstanceId = 1;
 const definitionOrigins = new WeakMap<object, number>();
+// Each manual width change gets a new revision, which undo and redo restore, so
+// saved contents return through history but not by editing the width back.
+const widthRevisions = new WeakMap<object, number>();
+let nextWidthRevision = 1;
+
+export function startRamWidthRevision(ram: object): void {
+  widthRevisions.set(ram, nextWidthRevision++);
+}
 // Data arrays of instance RAMs left empty by a rebuild at a different width.
 const uncarriedData = new WeakMap<object, unknown[]>();
 
@@ -115,6 +126,7 @@ function snapshotIds(
     rams: rams.map((ram) => ({
       id: snapshotRam(ram, snapshots),
       origin: definitionOrigins.get(ram),
+      revision: widthRevisions.get(ram),
     })),
     subs: subs.map((sub) => ({
       id: getRamRuntimeId(sub),
@@ -134,7 +146,10 @@ export function linkInstanceToDefinition(localScope: Scope, definition: Scope): 
   for (const key of ["rams", "subs"] as const) {
     local[key].forEach((element, i) => {
       const original = source[key][i];
-      if (original) definitionOrigins.set(element, getRamRuntimeId(original));
+      if (!original) return;
+      definitionOrigins.set(element, getRamRuntimeId(original));
+      const revision = widthRevisions.get(original);
+      if (revision !== undefined) widthRevisions.set(element, revision);
     });
   }
 }
@@ -259,6 +274,10 @@ function restoreRamsFromIds(
     const ref = findRef(targetIds.rams, currentIds?.rams, rebuiltRam, i);
     if (!ref) return;
     ramInstanceIds.set(rebuiltRam, ref.id);
+    // Instance RAMs take their revision from the definition instead.
+    if (ref.origin === undefined && ref.revision !== undefined) {
+      widthRevisions.set(rebuiltRam, ref.revision);
+    }
 
     const data = snapshots.get(ref.id)?.get(widthKey(rebuiltRam));
     if (data) {

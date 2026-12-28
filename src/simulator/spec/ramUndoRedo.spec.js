@@ -535,33 +535,49 @@ describe('RAM undo/redo preservation', () => {
         }
     });
 
-    test.each([
-        ['bit width', 'newBitWidth', 16, 8, false],
-        ['address width', 'changeAddressWidth', 4, 10, false],
-        ['bit width, with another rebuild in between', 'newBitWidth', 16, 8, true],
-    ])('parent undo restores instance RAM after a %s round trip', (_, method, other, original, extra) => {
-        const parent = globalScope;
-        const child = newCircuit('Child');
-        new Input(50, 50, child, 'RIGHT', 1);
-        new RAM(100, 100, child, 'RIGHT', 8, 10);
-        scheduleBackup(child);
-        const instance = placeInParent(parent, child);
-        instance.localScope.RAM[0].data[0] = 22;
+    describe.each([
+        ['bit width', 'newBitWidth', 16, 8],
+        ['address width', 'changeAddressWidth', 4, 10],
+    ])('instance RAM after a definition %s round trip', (_, method, other, original) => {
+        test.each([
+            ['undoing the edit', true, true, 22],
+            ['undoing the edit without a reset in between', true, false, 22],
+            ['editing it back by hand', false, true, undefined],
+            ['editing it back by hand without a reset in between', false, false, undefined],
+        ])('%s', (__, useUndo, resetBetween, expected) => {
+            const parent = globalScope;
+            const child = newCircuit('Child');
+            new Input(50, 50, child, 'RIGHT', 1);
+            new RAM(100, 100, child, 'RIGHT', 8, 10);
+            scheduleBackup(child);
+            const instance = placeInParent(parent, child);
+            instance.localScope.RAM[0].data[0] = 22;
 
-        const rebuild = (edit) => {
-            editChildThenReset(parent, child, edit);
-            child.timeStamp = 0;
-        };
-        rebuild(() => child.RAM[0][method](other));
-        rebuild(() => child.RAM[0][method](original));
-        if (extra) rebuild(() => new AndGate(300, 300, child, 'RIGHT', 2, 1));
-        // A width change still clears the live RAM until history is used.
-        expect(instance.localScope.RAM[0].data[0]).toBeUndefined();
+            let time = Date.now();
+            const resetParent = () => {
+                globalScope.timeStamp = time += 1000;
+                switchCircuit(parent.id);
+                parent.reset();
+                switchCircuit(child.id);
+            };
+            switchCircuit(child.id);
+            globalScope.RAM[0][method](other);
+            scheduleBackup(globalScope);
+            if (resetBetween) resetParent();
+            if (useUndo) {
+                undo(globalScope);
+            } else {
+                globalScope.RAM[0][method](original);
+                scheduleBackup(globalScope);
+            }
+            resetParent();
+            switchCircuit(parent.id);
 
-        for (const step of [undo, redo]) {
-            step(globalScope);
-            expect(globalScope.SubCircuit[0].localScope.RAM[0].data[0]).toBe(22);
-        }
+            for (const step of [undo, redo]) {
+                step(globalScope);
+                expect(globalScope.SubCircuit[0].localScope.RAM[0].data[0]).toBe(expected);
+            }
+        });
     });
 
     test('an explicit clear of instance RAM is not reverted by undo', () => {

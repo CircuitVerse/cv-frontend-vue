@@ -3,7 +3,7 @@ import Node, { findNode } from '../node'
 import { simulationArea } from '../simulationArea'
 import { correctWidth, fillText2, fillText4, drawCircle2 } from '../canvasApi'
 import { parseNumber, showMessage } from '../utils'
-import { snapshotDeletedRam } from '../data/ramState'
+import { snapshotDeletedRam, startRamWidthRevision } from '../data/ramState'
 /**
  * @class
  * RAM Component.
@@ -134,6 +134,7 @@ export default class RAM extends CircuitElement {
             this.bitWidth = value
             this.dataIn.bitWidth = value
             this.dataOut.bitWidth = value
+            startRamWidthRevision(this)
             this.clearData()
         }
     }
@@ -148,6 +149,7 @@ export default class RAM extends CircuitElement {
         ) {
             this.addressWidth = value
             this.address.bitWidth = value
+            startRamWidthRevision(this)
             this.clearData()
         }
     }
