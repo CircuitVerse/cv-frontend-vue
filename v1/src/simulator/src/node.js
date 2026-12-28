@@ -103,6 +103,7 @@ export function loadNode(data, scope) {
         data.bitWidth,
         data.label
     )
+    n.isRestored = true
 }
 
 /**
@@ -190,6 +191,7 @@ export default class Node {
         this.clicked = false
         this.hover = false
         this.wasClicked = false
+        this.isRestored = false
         this.scope = this.parent.scope
         this.scope.timeStamp = new Date().getTime()
         /**
@@ -681,19 +683,31 @@ export default class Node {
 
         if (!simulationArea.mouseDown) {
             if (this.absX() != this.prevx || this.absY() != this.prevy) {
-                const isInitialPlacement =
-                    this.prevx === undefined && this.prevy === undefined
-                const isInSelectionGroup =
-                    simulationArea.multipleObjectSelections.length > 1 &&
-                    (simulationArea.multipleObjectSelections.includes(this) ||
-                        simulationArea.multipleObjectSelections.includes(
-                            this.parent
-                        ))
+                if (this.isRestored) {
+                    this.isRestored = false
+                    this.prevx = this.absX()
+                    this.prevy = this.absY()
+                } else {
+                    const isInitialPlacement =
+                        this.prevx === undefined && this.prevy === undefined
+                    const isInSelectionGroup =
+                        simulationArea.multipleObjectSelections.length > 1 &&
+                        (simulationArea.multipleObjectSelections.includes(
+                            this
+                        ) ||
+                            simulationArea.multipleObjectSelections.includes(
+                                this.parent
+                            ))
+                    const isWireNode = this.type === NODE_INTERMEDIATE
 
-                this.prevx = this.absX()
-                this.prevy = this.absY()
+                    this.prevx = this.absX()
+                    this.prevy = this.absY()
 
-                this.nodeConnect(isInitialPlacement && !isInSelectionGroup)
+                    this.nodeConnect(
+                        !isInSelectionGroup &&
+                            (isInitialPlacement || isWireNode)
+                    )
+                }
             }
         }
 

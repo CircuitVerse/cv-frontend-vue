@@ -7,6 +7,8 @@ import { routes } from '#/router';
 import vuetify from '#/plugins/vuetify';
 import simulator from '#/pages/simulator.vue';
 import { setup } from '../src/setup';
+import { generateSaveData } from '../src/data/save';
+import load from '../src/data/load';
 import { simulationArea } from '../src/simulationArea';
 import Node from '../src/node';
 import AndGate from '../src/modules/AndGate';
@@ -153,6 +155,22 @@ describe('Node wire-interior convergence guard', () => {
         expect(globalScope.wires.length).toBe(3);
     });
 
+    test('selection-group guard blocks wire-interior convergence even on first node update', () => {
+        createWire(100, 200, 400, 200);
+        const g1 = new AndGate(260, 210);
+        const g2 = new AndGate(360, 210);
+        g1.newElement = false;
+        g2.newElement = false;
+        simulationArea.multipleObjectSelections = [g1, g2];
+
+        g1.nodeList.forEach((n) => n.update());
+        g2.nodeList.forEach((n) => n.update());
+
+        expect(g1.nodeList[0].connections.length).toBe(0);
+        expect(g2.nodeList[0].connections.length).toBe(0);
+        expect(globalScope.wires.length).toBe(1);
+    });
+
     test('group movement onto a wire interior does not connect', () => {
         createWire(100, 200, 400, 200);
         const g1 = new AndGate(260, 100);
@@ -190,6 +208,48 @@ describe('Node wire-interior convergence guard', () => {
 
         expect(inp.output1.connections.length).toBe(1);
         expect(globalScope.wires.length).toBe(3);
+    });
+
+    test('loose wire endpoint extended onto another wire creates a junction', () => {
+        createWire(100, 200, 400, 200);
+        // Loose vertical wire from (250, 100) down to (250, 150)
+        const { n2: looseEnd } = createWire(250, 100, 250, 150);
+        expect(globalScope.wires.length).toBe(2);
+
+        // Simulate axis-aligned drag of looseEnd onto (250, 200) on the horizontal wire interior
+        looseEnd.clicked = true;
+        looseEnd.wasClicked = true;
+        simulationArea.lastSelected = looseEnd;
+        simulationArea.mouseDown = true;
+        simulationArea.mouseX = 250;
+        simulationArea.mouseY = 200;
+        looseEnd.update();
+
+        // Release mouse at (250, 200)
+        simulationArea.mouseDown = false;
+        looseEnd.update();
+
+        expect(globalScope.wires.length).toBe(3);
+    });
+
+    test('save and restore preserves non-connected gate pin overlapping an unrelated wire', async () => {
+        createWire(100, 200, 400, 200);
+        const gate = new AndGate(260, 100);
+        gate.newElement = false;
+        gate.nodeList.forEach((n) => n.update());
+
+        // Drag gate so nodeList[0] overlaps (250, 200) on the wire without connecting
+        gate.y = 210;
+        gate.nodeList.forEach((n) => n.update());
+        expect(gate.nodeList[0].connections.length).toBe(0);
+        expect(globalScope.wires.length).toBe(1);
+
+        const saved = await generateSaveData('test-restore', false);
+        load(saved);
+
+        expect(globalScope.AndGate.length).toBe(1);
+        expect(globalScope.AndGate[0].nodeList[0].connections.length).toBe(0);
+        expect(globalScope.wires.length).toBe(1);
     });
 
     test('exact node-to-node snapping is preserved when moving an existing gate', () => {
