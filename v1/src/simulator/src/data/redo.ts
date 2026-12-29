@@ -43,12 +43,23 @@ export default function redo(scope: ExtendedScope = globalScope): void {
     const tempScope: ExtendedScope = new Scope(scope.name) as ExtendedScope;
     loading = true;
 
-    // Get the redo data and update history
-    const redoData: string = scope.history.pop()!;
-    scope.backups.push(redoData);
+    // Peek the redo data without mutating stacks until load succeeds
+    const redoData: string = scope.history[scope.history.length - 1];
 
-    // Load the scope data
-    loadScope(tempScope, JSON.parse(redoData));
+    try {
+        loadScope(tempScope, JSON.parse(redoData));
+    } catch (error) {
+        console.error('Failed to parse redo data:', error);
+        globalScope.ox = backupOx;
+        globalScope.oy = backupOy;
+        globalScope.scale = backupScale;
+        loading = false;
+        return;
+    }
+
+    // Update history only after loadScope succeeds
+    scope.history.pop();
+    scope.backups.push(redoData);
 
     // Transfer persistent properties
     tempScope.backups = scope.backups;

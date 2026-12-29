@@ -21,13 +21,20 @@ export default function undo(scope: Scope = globalScope): void {
     resetGlobalScopePosition()
 
     loading = true
+    const targetBackup = scope.backups[scope.backups.length - 2]
+    const tempScope = createTempScope(scope, targetBackup)
+    if (!tempScope) {
+        restoreGlobalScopePosition(ox, oy, scale)
+        loading = false
+        return
+    }
+
     const undoData = popLastBackup(scope)
-    if (!undoData) return
-
-    scope.history.push(undoData)
-
-    const tempScope = createTempScope(scope)
-    if (!tempScope) return
+    if (undoData) {
+        scope.history.push(undoData)
+    }
+    tempScope.backups = scope.backups
+    tempScope.history = scope.history
 
     updateGlobalScope(tempScope, ox, oy, scale)
     forceResetNodesSet(true)
@@ -47,24 +54,26 @@ function resetGlobalScopePosition() {
     globalScope.oy = 0
 }
 
+function restoreGlobalScopePosition(ox: number, oy: number, scale: number) {
+    globalScope.ox = ox
+    globalScope.oy = oy
+    globalScope.scale = scale
+}
+
 function popLastBackup(scope: Scope): string | undefined {
     return scope.backups.pop()
 }
 
-function createTempScope(scope: Scope): Scope | undefined {
+function createTempScope(scope: Scope, backupData: string): Scope | undefined {
     const tempScope = new Scope(scope.name)
-    if (scope.backups.length === 0) return tempScope
 
     try {
-        loadScope(tempScope, JSON.parse(scope.backups[scope.backups.length - 1]))
+        loadScope(tempScope, JSON.parse(backupData))
     } catch (error) {
         console.error('Failed to parse backup data:', error)
-        loading = false
         return undefined
     }
 
-    tempScope.backups = scope.backups
-    tempScope.history = scope.history
     tempScope.id = scope.id
     tempScope.name = scope.name
     tempScope.testbenchData = scope.testbenchData
