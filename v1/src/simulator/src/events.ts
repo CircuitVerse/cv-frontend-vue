@@ -99,6 +99,12 @@ export function paste(copyData: string): void {
     }
   }
 
+  // Treat pasted nodes as newly placed so pins/wires landing on targets converge like upstream
+  for (let i = 0; i < tempScope.allNodes.length; i++) {
+    tempScope.allNodes[i].prevx = undefined;
+    tempScope.allNodes[i].prevy = undefined;
+  }
+
   Object.keys(tempScope).forEach((l) => {
     if (tempScope[l] instanceof Array && l !== "objects" && l !== "CircuitElement") {
       globalScope[l].push(...tempScope[l]);

@@ -9,6 +9,8 @@ import simulator from '#/pages/simulator.vue';
 import { setup } from '../src/setup';
 import { generateSaveData } from '../src/data/save';
 import load, { loadScope } from '../src/data/load';
+import { copy, paste } from '../src/events';
+import { update } from '../src/engine';
 import Scope from '../src/circuit';
 import { simulationArea } from '../src/simulationArea';
 import Node from '../src/node';
@@ -287,6 +289,63 @@ describe('Node wire-interior convergence guard', () => {
         } finally {
             globalScope = originalScope;
         }
+    });
+
+    test('pasting a gate onto a wire interior connects', () => {
+        createWire(100, 200, 400, 200);
+        const gate = new AndGate(150, 80);
+        gate.newElement = false;
+        gate.nodeList.forEach((n) => n.update());
+
+        const copied = copy([gate]);
+        expect(copied).toBeDefined();
+
+        // Paste at (260, 210) so AndGate.nodeList[0] lands on (250, 200) on the wire interior
+        simulationArea.mouseDown = false;
+        simulationArea.mouseX = 260;
+        simulationArea.mouseY = 210;
+        paste(copied);
+        update(globalScope, true);
+
+        const pastedGate = globalScope.AndGate[1];
+        expect(pastedGate).toBeDefined();
+        expect(pastedGate.nodeList[0].connections.length).toBe(2);
+        expect(globalScope.wires.length).toBeGreaterThan(1);
+    });
+
+    test('pasting a gate onto another pin connects and pasting connected elements preserves topology', () => {
+        const inp = new Input(100, 200);
+        inp.newElement = false;
+        inp.nodeList.forEach((n) => n.update());
+
+        const gate = new AndGate(150, 80);
+        gate.newElement = false;
+        gate.nodeList.forEach((n) => n.update());
+
+        // Paste gate so nodeList[0] lands on inp.output1 at (110, 200) -> gate center (120, 210)
+        const copiedGate = copy([gate]);
+        simulationArea.mouseDown = false;
+        simulationArea.mouseX = 120;
+        simulationArea.mouseY = 210;
+        paste(copiedGate);
+        update(globalScope, true);
+
+        const currentInp = globalScope.Input[0];
+        const pastedGate = globalScope.AndGate[1];
+        expect(pastedGate.nodeList[0].connections).toContain(currentInp.output1);
+        expect(currentInp.output1.connections).toContain(pastedGate.nodeList[0]);
+
+        // Paste connected pair (currentInp + pastedGate) into empty space -> no extra/duplicate connections
+        const copiedPair = copy([currentInp, pastedGate]);
+        const wiresBefore = globalScope.wires.length;
+        simulationArea.mouseX = 300;
+        simulationArea.mouseY = 350;
+        paste(copiedPair);
+        update(globalScope, true);
+
+        expect(globalScope.Input.length).toBe(2);
+        expect(globalScope.AndGate.length).toBe(3);
+        expect(globalScope.wires.length).toBe(wiresBefore + 1);
     });
 
     test('exact node-to-node snapping is preserved when moving an existing gate', () => {
