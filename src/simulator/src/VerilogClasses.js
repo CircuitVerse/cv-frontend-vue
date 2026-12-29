@@ -22,6 +22,7 @@ import Button from './modules/Button'
 import LSB from './modules/LSB'
 import ALU from './modules/ALU'
 import DflipFlop from './sequential/DflipFlop'
+import Dlatch from './sequential/Dlatch'
 import Clock from './sequential/Clock'
 import verilogRAM from './sequential/verilogRAM'
 
@@ -1061,6 +1062,21 @@ class verilogDff {
         this.bitWidth = 1
         if (deviceJSON['bits']) {
             this.bitWidth = getBitWidth(deviceJSON['bits'])
+        }
+
+        // The converter also sends latches as Dff, with an enable but no clock.
+        const { clock, enable } = deviceJSON['polarity']
+        if (clock == undefined && enable != undefined) {
+            this.latch = new Dlatch(0, 0, undefined, undefined, this.bitWidth)
+            this.enableInput = this.latch.clockInp
+            if (enable == false) {
+                this.notGateEnable = new NotGate(0, 0)
+                this.notGateEnable.output1.connect(this.latch.clockInp)
+                this.enableInput = this.notGateEnable.inp1
+            }
+            this.dInput = this.latch.dInp
+            this.qOutput = this.latch.qOutput
+            return
         }
 
         this.dff = new DflipFlop(0, 0, undefined, undefined, this.bitWidth)

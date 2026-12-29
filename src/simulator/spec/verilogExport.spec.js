@@ -255,6 +255,41 @@ describe('Verilog export', () => {
         setup();
     });
 
+    test.each([
+        ['en', 1, 0],
+        ['!en', 0, 1],
+    ])('simulates a compiled latch enabled by %s', async (condition, on, off) => {
+        const code = `module latch_test(input en, input [3:0] d, output reg [3:0] q);
+    always @* if (${condition}) q = d;
+endmodule`;
+        const result = await runYosys(
+            ['-p', 'read_verilog input.v; setattr -mod -unset top; hierarchy -auto-top; proc; opt; memory -nomap; wreduce -memx; opt -full; write_json output.json'],
+            { 'input.v': code },
+            { stdout: () => {}, stderr: () => {} },
+        );
+        const circuit = yosys2digitaljs(JSON.parse(result['output.json']));
+        const previousScope = global.globalScope;
+        const scope = new Scope('CompiledLatch');
+        scopeList[scope.id] = scope;
+        global.globalScope = scope;
+
+        try {
+            YosysJSON2CV(circuit, scope, 'latch_test', {}, true);
+            const en = scope.Input.find(input => input.label === 'en');
+            const d = scope.Input.find(input => input.label === 'd');
+            const steps = [[on, 5, 5], [on, 10, 10], [off, 3, 10], [on, 3, 3]];
+            steps.forEach(([enable, data, expected], index) => {
+                en.state = enable;
+                d.state = data;
+                play(scope, index === 0);
+                expect(scope.Output[0].inp1.value).toBe(expected);
+            });
+        } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+        }
+    }, 60000);
+
     test('simulates compiled 32-bit multiplication without losing product bits', async () => {
         const code = `module multiplier(input [31:0] a, b, output [31:0] product);
     assign product = a * b;
