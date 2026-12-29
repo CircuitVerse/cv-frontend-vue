@@ -8,7 +8,8 @@ import vuetify from '#/plugins/vuetify';
 import simulator from '#/pages/simulator.vue';
 import { setup } from '../src/setup';
 import { generateSaveData } from '../src/data/save';
-import load from '../src/data/load';
+import load, { loadScope } from '../src/data/load';
+import Scope from '../src/circuit';
 import { simulationArea } from '../src/simulationArea';
 import Node from '../src/node';
 import AndGate from '../src/modules/AndGate';
@@ -251,6 +252,41 @@ describe('Node wire-interior convergence guard', () => {
         expect(globalScope.AndGate.length).toBe(1);
         expect(globalScope.AndGate[0].nodeList[0].connections.length).toBe(0);
         expect(globalScope.wires.length).toBe(1);
+    });
+
+    test('restored gate dragged onto another pin immediately after loadScope connects', async () => {
+        const inp = new Input(100, 200);
+        inp.newElement = false;
+        inp.nodeList.forEach((n) => n.update());
+
+        const gate = new AndGate(260, 100);
+        gate.newElement = false;
+        gate.nodeList.forEach((n) => n.update());
+
+        const saved = await generateSaveData('test-restore-drag', false);
+        const scopeData = saved.scopes.find((s) => s.Input?.length && s.AndGate?.length);
+        const restoredScope = new Scope('restored');
+        loadScope(restoredScope, scopeData);
+        const originalScope = globalScope;
+        globalScope = restoredScope;
+        try {
+            const loadedInp = globalScope.Input[0];
+            const loadedGate = globalScope.AndGate[0];
+
+            // Drag loadedGate immediately (without an idle update first) so nodeList[0] lands on loadedInp.output1
+            simulationArea.mouseDown = true;
+            loadedGate.x = loadedInp.output1.absX() - loadedGate.nodeList[0].x;
+            loadedGate.y = loadedInp.output1.absY() - loadedGate.nodeList[0].y;
+            loadedGate.nodeList.forEach((n) => n.update());
+
+            simulationArea.mouseDown = false;
+            loadedGate.nodeList.forEach((n) => n.update());
+
+            expect(loadedGate.nodeList[0].connections).toContain(loadedInp.output1);
+            expect(loadedInp.output1.connections).toContain(loadedGate.nodeList[0]);
+        } finally {
+            globalScope = originalScope;
+        }
     });
 
     test('exact node-to-node snapping is preserved when moving an existing gate', () => {
