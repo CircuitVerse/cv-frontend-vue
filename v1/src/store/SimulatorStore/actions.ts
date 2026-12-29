@@ -1,3 +1,4 @@
+
 import { defineStore } from "pinia";
 import { useState } from "./state";
 
@@ -7,28 +8,29 @@ export const useActions = defineStore("simulatorStore.actions", () => {
   function showTitle(): void {}
 
   function showMessage(message: string, type: "error" | "success") {
-    if (type === "error") {
-      state.errorMessages.push(message);
-    } else {
-      state.successMessages.push(message);
-    }
-
-    setTimeout(
-      () => {
-        if (type === "error") {
-          state.errorMessages.shift();
-        } else {
-          state.successMessages.shift();
-        }
-      },
-      type === "error" ? 1500 : 2500,
-    );
+   if (type === "error") {
+  if (state.errorMessages.includes(message)) {
+    return;
   }
 
-  // Note you are free to define as many internal functions as you want.
-  // You only expose the functions that are returned.
+  state.errorMessages.push(message);
+  return;
+}
+
+    state.successMessages.push(message);
+
+    setTimeout(() => {
+      state.successMessages.shift();
+    }, 2500);
+  }
+
+  function dismissError(index: number) {
+    state.errorMessages.splice(index, 1);
+  }
+
   return {
     showTitle,
     showMessage,
+    dismissError,
   };
 });
