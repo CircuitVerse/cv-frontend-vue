@@ -368,6 +368,50 @@ endmodule`;
         }
     });
 
+    test('compares compiled signed operands of different widths', async () => {
+        const source = `module signed_compare(
+    input signed [2:0] a, input signed [4:0] b,
+    output lt, output le, output gt, output ge
+);
+    assign lt = a < b;
+    assign le = a <= b;
+    assign gt = a > b;
+    assign ge = a >= b;
+endmodule`;
+        const files = await runYosys([
+            '-p', 'read_verilog input.v; setattr -mod -unset top; hierarchy -auto-top; proc; opt; memory -nomap; wreduce -memx; opt -full; write_json output.json',
+        ], { 'input.v': source }, { print: () => { }, printErr: () => { } });
+        const circuit = yosys2digitaljs(JSON.parse(files['output.json']));
+        const gates = Object.values(circuit.devices).filter(({ type }) => ['Lt', 'Le', 'Gt', 'Ge'].includes(type));
+        expect(gates).toHaveLength(4);
+        gates.forEach(({ bits, signed }) => {
+            expect(bits.in1).not.toBe(bits.in2);
+            expect(signed).toEqual({ in1: true, in2: true });
+        });
+
+        const previousScope = global.globalScope;
+        const scope = new Scope('CompiledSignedComparison');
+        scopeList[scope.id] = scope;
+        global.globalScope = scope;
+
+        try {
+            YosysJSON2CV(circuit, scope, 'signed_compare', {}, true);
+            const input = (label) => scope.Input.find((element) => element.label === label);
+            const output = (label) => scope.Output.find((element) => element.label === label).inp1.value;
+
+            for (const [a, b] of [[-1, -2], [-2, -1], [-1, 1], [1, -1], [-4, -16], [3, 15], [-3, -3]]) {
+                input('a').state = a & 0b111;
+                input('b').state = b & 0b11111;
+                play(scope, true);
+                expect([a, b, output('lt'), output('le'), output('gt'), output('ge')])
+                    .toEqual([a, b, +(a < b), +(a <= b), +(a > b), +(a >= b)]);
+            }
+        } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+        }
+    }, 60000);
+
     test('imported signed comparison updates when an input changes sign', () => {
         const previousScope = global.globalScope;
         const scope = new Scope('SignedComparisonUpdate');
