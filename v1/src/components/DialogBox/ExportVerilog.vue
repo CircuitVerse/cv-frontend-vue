@@ -44,9 +44,11 @@
 
 <script lang="ts" setup>
 import { onMounted, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useState } from '#/store/SimulatorStore/state'
 import { useActions } from '#/store/SimulatorStore/actions'
 const SimulatorState = useState()
+const { t } = useI18n()
 import Codemirror from 'codemirror-editor-vue3'
 
 // language
@@ -86,25 +88,18 @@ function downloadVerilog() {
     downloadFile(fileName + '.v', code.value)
     SimulatorState.dialogBox.exportverilog_dialog = false
 }
+function copyCodeOrShowError() {
+    if (copyToClipboard(code.value)) return true
+    useActions().showMessage(t('simulator.export.copy_error'), 'error')
+    return false
+}
 function copyClipboard() {
-    if (!copyToClipboard(code.value)) {
-        useActions().showMessage(
-            'Failed to copy to clipboard. Please try again.',
-            'error',
-        )
-        return
-    }
+    if (!copyCodeOrShowError()) return
     showMessage('Code has been copied')
     SimulatorState.dialogBox.exportverilog_dialog = false
 }
 function edaPlayground() {
-    if (!copyToClipboard(code.value)) {
-        useActions().showMessage(
-            'Failed to copy to clipboard. Please try again.',
-            'error',
-        )
-        return
-    }
+    if (!copyCodeOrShowError()) return
     openInNewTab('https://www.edaplayground.com/x/XZpY')
     SimulatorState.dialogBox.exportverilog_dialog = false
 }
