@@ -102,11 +102,32 @@ describe("Open Documentation shortcut", () => {
     const selected = { helplink: "https://docs.circuitverse.org/" };
     simulationArea.lastSelected = selected;
     pressDocumentationShortcut();
+    expect(window.open).toHaveBeenCalledExactlyOnceWith(
+      selected.helplink,
+      "_blank",
+      "noopener,noreferrer",
+    );
+    vi.mocked(window.open).mockClear();
+
+    selected.helplink = "https://docs.circuitverse.org/chapter4/";
+    pressDocumentationShortcut();
+    expect(window.open).toHaveBeenCalledExactlyOnceWith(
+      selected.helplink,
+      "_blank",
+      "noopener,noreferrer",
+    );
     vi.mocked(window.open).mockClear();
 
     selected.helplink = "javascript:void(0)";
     pressDocumentationShortcut();
-
     expect(window.open).not.toHaveBeenCalled();
+
+    simulationArea.lastSelected = undefined;
+    pressDocumentationShortcut();
+    expect(window.open).toHaveBeenCalledExactlyOnceWith(
+      "https://docs.circuitverse.org/",
+      "_blank",
+      "noopener,noreferrer",
+    );
   });
 });

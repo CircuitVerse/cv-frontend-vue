@@ -43,13 +43,10 @@ describe("Help link safety", () => {
     "",
     undefined,
     42,
-  ])("does not open an unsafe or invalid help URL: %s", async (helplink) => {
+  ])("hides the help button for an unsafe or invalid URL: %s", (helplink) => {
     const wrapper = mount(HelpButton, { props: { obj: { helplink } } });
     try {
-      if (wrapper.find("button").exists()) {
-        await wrapper.get("button").trigger("click");
-        await Promise.resolve();
-      }
+      expect(wrapper.find("#HelpButton").exists()).toBe(false);
       expect(window.open).not.toHaveBeenCalled();
     } finally {
       wrapper.unmount();
@@ -60,9 +57,13 @@ describe("Help link safety", () => {
     const helplink = "https://docs.circuitverse.org/chapter4/chapter4-input#input-1";
     const wrapper = mount(HelpButton, { props: { obj: { helplink } } });
     try {
-      await wrapper.get("button").trigger("click");
+      await wrapper.get("#HelpButton").trigger("click");
       await Promise.resolve();
-      expect(window.open).toHaveBeenCalledWith(helplink, "_blank", "noopener,noreferrer");
+      expect(window.open).toHaveBeenCalledExactlyOnceWith(
+        helplink,
+        "_blank",
+        "noopener,noreferrer",
+      );
     } finally {
       wrapper.unmount();
     }
@@ -73,12 +74,32 @@ describe("Help link safety", () => {
       props: { obj: { helplink: "https://docs.circuitverse.org/" } },
     });
     try {
+      expect(wrapper.find("#HelpButton").exists()).toBe(true);
+
+      const replacementLink = "https://docs.circuitverse.org/chapter4/";
+      await wrapper.setProps({ obj: { helplink: replacementLink } });
+      await wrapper.get("#HelpButton").trigger("click");
+      await Promise.resolve();
+      expect(window.open).toHaveBeenCalledExactlyOnceWith(
+        replacementLink,
+        "_blank",
+        "noopener,noreferrer",
+      );
+      vi.mocked(window.open).mockClear();
+
       await wrapper.setProps({ obj: { helplink: "javascript:void(0)" } });
-      if (wrapper.find("button").exists()) {
-        await wrapper.get("button").trigger("click");
-        await Promise.resolve();
-      }
+      expect(wrapper.find("#HelpButton").exists()).toBe(false);
       expect(window.open).not.toHaveBeenCalled();
+
+      const recoveredLink = "http://docs.circuitverse.org/";
+      await wrapper.setProps({ obj: { helplink: recoveredLink } });
+      await wrapper.get("#HelpButton").trigger("click");
+      await Promise.resolve();
+      expect(window.open).toHaveBeenCalledExactlyOnceWith(
+        recoveredLink,
+        "_blank",
+        "noopener,noreferrer",
+      );
     } finally {
       wrapper.unmount();
     }
@@ -95,7 +116,7 @@ describe("Desktop help links", () => {
     const opener = vi.spyOn(window, "open").mockReturnValue(null);
     const wrapper = mount(HelpButton, { props: { obj: { helplink } } });
     try {
-      await wrapper.get("button").trigger("click");
+      await wrapper.get("#HelpButton").trigger("click");
       await Promise.resolve();
       expect(WebviewWindow).toHaveBeenCalledWith(
         expect.stringMatching(/^help-/),
@@ -116,7 +137,7 @@ describe("Desktop help links", () => {
     const opener = vi.spyOn(window, "open").mockReturnValue(null);
     const wrapper = mount(HelpButton, { props: { obj: { helplink } } });
     try {
-      await wrapper.get("button").trigger("click");
+      await wrapper.get("#HelpButton").trigger("click");
       await Promise.resolve();
       expect(once).toHaveBeenCalledWith("tauri://error", expect.any(Function));
       expect(opener).not.toHaveBeenCalled();
@@ -139,7 +160,7 @@ describe("Desktop help links", () => {
     const opener = vi.spyOn(window, "open").mockReturnValue(null);
     const wrapper = mount(HelpButton, { props: { obj: { helplink } } });
     try {
-      await wrapper.get("button").trigger("click");
+      await wrapper.get("#HelpButton").trigger("click");
       await Promise.resolve();
       expect(opener).toHaveBeenCalledWith(helplink, "_blank", "noopener,noreferrer");
     } finally {
