@@ -86,25 +86,21 @@ function downloadVerilog() {
     downloadFile(fileName + '.v', code.value)
     SimulatorState.dialogBox.exportverilog_dialog = false
 }
+function copyCodeOrShowError() {
+    if (copyToClipboard(code.value)) return true
+    useActions().showMessage(
+        'Failed to copy to clipboard. Please try again.',
+        'error',
+    )
+    return false
+}
 function copyClipboard() {
-    if (!copyToClipboard(code.value)) {
-        useActions().showMessage(
-            'Failed to copy to clipboard. Please try again.',
-            'error',
-        )
-        return
-    }
+    if (!copyCodeOrShowError()) return
     showMessage('Code has been copied')
     SimulatorState.dialogBox.exportverilog_dialog = false
 }
 function edaPlayground() {
-    if (!copyToClipboard(code.value)) {
-        useActions().showMessage(
-            'Failed to copy to clipboard. Please try again.',
-            'error',
-        )
-        return
-    }
+    if (!copyCodeOrShowError()) return
     openInNewTab('https://www.edaplayground.com/x/XZpY')
     SimulatorState.dialogBox.exportverilog_dialog = false
 }
