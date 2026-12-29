@@ -1,4 +1,4 @@
-import { describe, test, expect, beforeEach, vi } from 'vitest';
+import { describe, test, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
 import { createRouter, createWebHistory } from 'vue-router';
@@ -18,7 +18,7 @@ vi.mock('codemirror', async (importOriginal) => {
     const actual = await importOriginal();
     return {
         ...actual,
-        fromTextArea: vi.fn(() => ({ setValue: () => {} })),
+        fromTextArea: vi.fn(() => ({ setValue: () => { } })),
     };
 });
 
