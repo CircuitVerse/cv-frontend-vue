@@ -246,6 +246,7 @@ describe('Node wire-interior convergence guard', () => {
 
         const saved = await generateSaveData('test-restore', false);
         load(saved);
+        globalScope.AndGate[0].nodeList.forEach((n) => n.update());
 
         expect(globalScope.AndGate.length).toBe(1);
         expect(globalScope.AndGate[0].nodeList[0].connections.length).toBe(0);
