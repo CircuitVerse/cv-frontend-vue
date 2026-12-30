@@ -4,6 +4,7 @@ import ELKWorker from "elkjs/lib/elk-worker.min.js?worker";
 import type Node from "../node";
 import type {
   CanonicalComponent,
+  CanonicalComponentPosition,
   CanonicalLayout,
   CanonicalNet,
   ComponentInstance,
@@ -72,23 +73,25 @@ function addEdge(
 
 /** Returns component bounds after accounting for its rotation. */
 function getBounds(instance: LayoutInstance): Bounds {
-  let left = instance.leftDimensionX;
-  let right = instance.rightDimensionX;
-  let up = instance.upDimensionY;
-  let down = instance.downDimensionY;
+  let left = instance.leftDimensionX ?? 0;
+  let right = instance.rightDimensionX ?? 0;
+  let up = instance.upDimensionY ?? 0;
+  let down = instance.downDimensionY ?? 0;
 
   if (!instance.directionFixed && !instance.overrideDirectionRotation) {
     if (instance.direction === "LEFT") {
       [left, right] = [right, left];
     } else if (instance.direction === "DOWN") {
-      [left, right, up, down] = [down, up, left, right];
+      // Matches rotate(x, y, "DOWN") = [y, x] in canvasApi.ts / node.js.
+      [left, right, up, down] = [up, down, left, right];
     } else if (instance.direction === "UP") {
-      [left, right, up, down] = [down, up, right, left];
+      // Matches rotate(x, y, "UP") = [y, -x] in canvasApi.ts / node.js.
+      [left, right, up, down] = [up, down, right, left];
     }
   }
 
   // Include ports that extend beyond the component body.
-  for (const node of instance.nodeList) {
+  for (const node of instance.nodeList ?? []) {
     left = Math.max(left, -node.x);
     right = Math.max(right, node.x);
     up = Math.max(up, -node.y);
@@ -406,6 +409,45 @@ function addConnection(
   routing.connections.push([first, second]);
 }
 
+/** Removes degree-two bends which do not change an orthogonal route. */
+function removeCollinearNodes(routing: IntermediateNet): void {
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (let nodeIndex = 0; nodeIndex < routing.nodes.length; nodeIndex++) {
+      const links = routing.connections
+        .map((connection, index) => ({ connection, index }))
+        .filter(({ connection }) => connection[0] === nodeIndex || connection[1] === nodeIndex);
+      if (links.length !== 2) continue;
+
+      const other = links.map(({ connection }) =>
+        connection[0] === nodeIndex ? connection[1] : connection[0],
+      );
+      if (typeof other[0] === "number" && typeof other[1] === "number") {
+        const first = routing.nodes[other[0]];
+        const middle = routing.nodes[nodeIndex];
+        const last = routing.nodes[other[1]];
+        if (
+          (first.x === middle.x && middle.x === last.x) ||
+          (first.y === middle.y && middle.y === last.y)
+        ) {
+          routing.connections = routing.connections.filter(
+            (_, index) => !links.some((link) => link.index === index),
+          );
+          addConnection(routing, new Set(), other[0], other[1]);
+          routing.nodes.splice(nodeIndex, 1);
+          routing.connections = routing.connections.map(([source, target]) => [
+            typeof source === "number" && source > nodeIndex ? source - 1 : source,
+            typeof target === "number" && target > nodeIndex ? target - 1 : target,
+          ]);
+          changed = true;
+          break;
+        }
+      }
+    }
+  }
+}
+
 /** Treats nearly equal ELK coordinates as aligned. */
 function sameCoordinate(first: number, second: number): boolean {
   return Math.abs(first - second) < 0.001;
@@ -531,13 +573,59 @@ export function buildIntermediateNodes(
     }
   }
 
+  for (const routing of Object.values(result)) removeCollinearNodes(routing);
   return result;
 }
 
 const GRID_SIZE = 10;
 
+export type CentroidPoint = {
+  x: number;
+  y: number;
+};
+
+type BoundingBox = {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+};
+
 function snap(value: number): number {
   return Math.round(value / GRID_SIZE) * GRID_SIZE;
+}
+
+function expandBounds(bbox: BoundingBox, x: number, y: number, instance: LayoutInstance): void {
+  const bounds = getBounds(instance);
+  bbox.minX = Math.min(bbox.minX, x - bounds.left);
+  bbox.maxX = Math.max(bbox.maxX, x + bounds.right);
+  bbox.minY = Math.min(bbox.minY, y - bounds.up);
+  bbox.maxY = Math.max(bbox.maxY, y + bounds.down);
+}
+
+/** Returns the bounding-box centroid of component instances using their rotated bounds. */
+export function computeCircuitCentroid(
+  instances: Iterable<LayoutInstance & { x: number; y: number }>,
+): CentroidPoint | undefined {
+  const bbox: BoundingBox = {
+    minX: Infinity,
+    maxX: -Infinity,
+    minY: Infinity,
+    maxY: -Infinity,
+  };
+  let count = 0;
+
+  for (const instance of instances) {
+    if (!instance || !Number.isFinite(instance.x) || !Number.isFinite(instance.y)) continue;
+    expandBounds(bbox, instance.x, instance.y, instance);
+    count++;
+  }
+
+  if (count === 0) return undefined;
+  return {
+    x: (bbox.minX + bbox.maxX) / 2,
+    y: (bbox.minY + bbox.maxY) / 2,
+  };
 }
 
 function defaultSubcircuitSymbol(instanceMap: Map<string, ComponentInstance>): SubcircuitSymbol {
@@ -574,6 +662,7 @@ export async function generateElkLayout(
   components: CanonicalComponent[],
   nets: CanonicalNet[],
   instanceMap: Map<string, ComponentInstance>,
+  targetCentroid?: CentroidPoint,
 ): Promise<CanonicalLayout> {
   const { graph, edgeInfo, junctions } = buildElkGraph(components, nets, instanceMap);
 
@@ -585,6 +674,7 @@ export async function generateElkLayout(
   const junctionIds = new Set(junctions.map((junction) => junction.id));
   const junctionPoints = new Map<string, ElkPoint>();
   const componentSnapDeltas = new Map<string, ElkPoint>();
+  const positionedComponentIds: string[] = [];
 
   for (const child of laidOut.children ?? []) {
     if (junctionIds.has(child.id)) {
@@ -628,6 +718,7 @@ export async function generateElkLayout(
       y: Y,
       labelDirection: instance.labelDirection,
     };
+    positionedComponentIds.push(child.id);
     componentSnapDeltas.set(child.id, {
       x: X - x,
       y: Y - y,
@@ -642,6 +733,44 @@ export async function generateElkLayout(
   );
   if (Object.keys(intermediateNodes).length > 0) {
     layout.intermediateNodes = intermediateNodes;
+  }
+
+  if (
+    targetCentroid &&
+    Number.isFinite(targetCentroid.x) &&
+    Number.isFinite(targetCentroid.y) &&
+    positionedComponentIds.length > 0
+  ) {
+    const bbox: BoundingBox = {
+      minX: Infinity,
+      maxX: -Infinity,
+      minY: Infinity,
+      maxY: -Infinity,
+    };
+    for (const childId of positionedComponentIds) {
+      const pos = layout[childId] as CanonicalComponentPosition;
+      const instance = instanceMap.get(childId) as LayoutInstance;
+      expandBounds(bbox, pos.x, pos.y, instance);
+    }
+
+    const centerAfterX = (bbox.minX + bbox.maxX) / 2;
+    const centerAfterY = (bbox.minY + bbox.maxY) / 2;
+    const offsetX = snap(targetCentroid.x - centerAfterX);
+    const offsetY = snap(targetCentroid.y - centerAfterY);
+
+    if (offsetX !== 0 || offsetY !== 0) {
+      for (const childId of positionedComponentIds) {
+        const pos = layout[childId] as CanonicalComponentPosition;
+        pos.x += offsetX;
+        pos.y += offsetY;
+      }
+      for (const routing of Object.values(layout.intermediateNodes ?? {})) {
+        for (const node of routing.nodes) {
+          node.x += offsetX;
+          node.y += offsetY;
+        }
+      }
+    }
   }
 
   return layout;

@@ -47,6 +47,7 @@ const getDefaultKeys = (): KeyMap => {
 const bindKeys = (keys: KeyMap, mode: "user" | "default"): void => {
   Object.entries(keys).forEach(([pref, key]) => {
     const normalizedKey = key.split(" ").join("");
+    if (!normalizedKey) return;
     addShortcut(normalizedKey, pref as ActionType);
   });
   updateHTML(mode);
@@ -57,7 +58,7 @@ const bindKeys = (keys: KeyMap, mode: "user" | "default"): void => {
  */
 export const checkUpdate = (): void => {
   const userK: KeyMap = JSON.parse(localStorage.getItem("userKeys") || "{}");
-  const defaultK: KeyMap = defaultKeys;
+  const defaultK: KeyMap = getOS() === "MacOS" ? getMacDefaultKeys() : defaultKeys;
 
   const hasChanges = syncKeys(userK, defaultK);
 
@@ -67,8 +68,9 @@ export const checkUpdate = (): void => {
 };
 
 const syncKeys = (userK: KeyMap, defaultK: KeyMap): boolean => {
-  const hasAddedOrUpdated = addMissingKeys(userK, defaultK);
+  // Remove obsolete shortcuts first to avoid conflicts with new defaults
   const hasRemoved = removeObsoleteKeys(userK, defaultK);
+  const hasAddedOrUpdated = addMissingKeys(userK, defaultK);
 
   return hasAddedOrUpdated || hasRemoved;
 };
@@ -78,6 +80,15 @@ const addMissingKeys = (userK: KeyMap, defaultK: KeyMap): boolean => {
 
   for (const key of Object.keys(defaultK)) {
     if (!Object.hasOwn(userK, key)) {
+      const normalizedDefault = defaultK[key].replaceAll(" ", "");
+      const alreadyAssigned = Object.values(userK).some(
+        (value) => value.replaceAll(" ", "") === normalizedDefault,
+      );
+      if (alreadyAssigned) {
+        userK[key] = "";
+        hasChanges = true;
+        continue;
+      }
       userK[key] = defaultK[key];
       hasChanges = true;
     }
