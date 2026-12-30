@@ -131,10 +131,10 @@ export default class RAM extends CircuitElement {
             value >= 1 &&
             value <= 32
         ) {
+            startRamWidthRevision(this)
             this.bitWidth = value
             this.dataIn.bitWidth = value
             this.dataOut.bitWidth = value
-            startRamWidthRevision(this)
             this.clearData()
         }
     }
@@ -147,9 +147,9 @@ export default class RAM extends CircuitElement {
             value >= 1 &&
             value <= this.maxAddressWidth
         ) {
+            startRamWidthRevision(this)
             this.addressWidth = value
             this.address.bitWidth = value
-            startRamWidthRevision(this)
             this.clearData()
         }
     }

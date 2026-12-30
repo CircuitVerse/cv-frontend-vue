@@ -8,9 +8,14 @@ export interface RamLike {
   data: (number | undefined)[];
 }
 
+interface RamDataSnapshot {
+  entries: Map<number, number>;
+  length: number;
+}
+
 // Contents per width configuration, so snapshotting a RAM at one width
 // never overwrites what it held at another.
-type RamSnapshot = Map<string, (number | undefined)[]>;
+type RamSnapshot = Map<string, RamDataSnapshot>;
 
 const widthKey = (ram: RamLike) =>
   `${ram.bitWidth}:${ram.addressWidth}:${widthRevisions.get(ram) ?? 0}`;
@@ -34,21 +39,43 @@ interface RamScopeHistory {
   backupIds: RamIds[];
   historyIds: RamIds[];
   snapshots: Map<number, RamSnapshot>;
+  subInstanceStates: Map<number, DetachedScopeState>;
 }
 
 const ramInstanceIds = new WeakMap<object, number>();
 const scopeRamHistory = new WeakMap<object, RamScopeHistory>();
 let nextRamInstanceId = 1;
 const definitionOrigins = new WeakMap<object, number>();
-// Elements each instance scope has held, so one that leaves the definition and
-// comes back through undo keeps its identity.
-const instanceElements = new WeakMap<Scope, Map<number | undefined, object>>();
+// Detached state of each instance scope's elements, so one that leaves the
+// definition and comes back through undo keeps its identity and contents
+// without retaining references to old elements or scopes.
+interface DetachedRamState {
+  kind: "ram";
+  id: number;
+  widthKey: string;
+  data: RamDataSnapshot;
+}
+
+interface DetachedSubCircuitState {
+  kind: "sub";
+  id: number;
+  localState?: DetachedScopeState;
+}
+
+type DetachedElementState = DetachedRamState | DetachedSubCircuitState;
+type DetachedScopeState = Map<number, DetachedElementState>;
+
+const instanceStates = new WeakMap<Scope, DetachedScopeState>();
 // Each manual width change gets a new revision, which undo and redo restore, so
 // saved contents return through history but not by editing the width back.
 const widthRevisions = new WeakMap<object, number>();
 let nextWidthRevision = 1;
 
-export function startRamWidthRevision(ram: object): void {
+export function startRamWidthRevision(ram: RamLike): void {
+  if (ram.objectType === "RAM" && ram.scope) {
+    const state = getOrCreateScopeHistory(ram.scope);
+    snapshotRam(ram, state.snapshots);
+  }
   widthRevisions.set(ram, nextWidthRevision++);
 }
 
@@ -76,6 +103,10 @@ function flattenIds(ids: RamIds): number[] {
   ];
 }
 
+function flattenSubIds(ids: RamIds): number[] {
+  return ids.subs.flatMap((sub) => [sub.id, ...flattenSubIds(sub.tree)]);
+}
+
 function getOrCreateScopeHistory(scope: Scope): RamScopeHistory {
   let state = scopeRamHistory.get(scope);
   if (!state) {
@@ -83,6 +114,7 @@ function getOrCreateScopeHistory(scope: Scope): RamScopeHistory {
       backupIds: [],
       historyIds: [],
       snapshots: new Map(),
+      subInstanceStates: new Map(),
     };
     scopeRamHistory.set(scope, state);
   }
@@ -102,10 +134,50 @@ export function getRamRuntimeId(ram: object): number {
   return id;
 }
 
+function captureRamData(ram: RamLike): RamDataSnapshot {
+  const entries = new Map<number, number>();
+  ram.data.forEach((value, index) => {
+    if (value !== undefined) {
+      entries.set(index, value);
+    }
+  });
+  return { entries, length: ram.data.length };
+}
+
+function ramDataMatchesSnapshot(
+  data: (number | undefined)[],
+  snapshot: RamDataSnapshot,
+): boolean {
+  if (data.length !== snapshot.length) return false;
+  let definedCount = 0;
+  let matches = true;
+  data.forEach((value, index) => {
+    if (value === undefined) return;
+    definedCount++;
+    if (snapshot.entries.get(index) !== value) {
+      matches = false;
+    }
+  });
+  return matches && definedCount === snapshot.entries.size;
+}
+
+function restoreRamData(snapshot: RamDataSnapshot): (number | undefined)[] {
+  const data: (number | undefined)[] = [];
+  data.length = snapshot.length;
+  for (const [index, value] of snapshot.entries) {
+    data[index] = value;
+  }
+  return data;
+}
+
 function snapshotRam(ram: RamLike, snapshots: Map<number, RamSnapshot>): number {
   const id = getRamRuntimeId(ram);
   const snapshot: RamSnapshot = snapshots.get(id) ?? new Map();
-  snapshot.set(widthKey(ram), ram.data.slice());
+  const key = widthKey(ram);
+  const existing = snapshot.get(key);
+  if (!existing || !ramDataMatchesSnapshot(ram.data, existing)) {
+    snapshot.set(key, captureRamData(ram));
+  }
   snapshots.set(id, snapshot);
   return id;
 }
@@ -147,37 +219,62 @@ export function linkInstanceToDefinition(localScope: Scope, definition: Scope): 
   }
 }
 
+function captureScopeState(scope: Scope): DetachedScopeState {
+  const { rams, subs } = getScopeParts(scope);
+  const state: DetachedScopeState = new Map(instanceStates.get(scope));
+  for (const ram of rams) {
+    const origin = definitionOrigins.get(ram);
+    if (origin === undefined) continue;
+    state.set(origin, {
+      kind: "ram",
+      id: getRamRuntimeId(ram),
+      widthKey: widthKey(ram),
+      data: captureRamData(ram),
+    });
+  }
+  for (const sub of subs) {
+    const origin = definitionOrigins.get(sub);
+    if (origin === undefined) continue;
+    state.set(origin, {
+      kind: "sub",
+      id: getRamRuntimeId(sub),
+      localState: sub.localScope ? captureScopeState(sub.localScope) : undefined,
+    });
+  }
+  return state;
+}
+
 function copyInstanceState(
-  previous: Scope,
+  previousState: DetachedScopeState,
   next: Scope,
   snapshots: Map<number, RamSnapshot>,
 ): void {
-  const before = getScopeParts(previous);
   const after = getScopeParts(next);
-  const known = new Map(instanceElements.get(previous));
-  for (const element of [...before.rams, ...before.subs]) {
-    known.set(definitionOrigins.get(element), element);
-  }
-  instanceElements.set(next, known);
-  const findPrevious = <T>(element: object) =>
-    known.get(definitionOrigins.get(element)) as T | undefined;
+  instanceStates.set(next, previousState);
 
   for (const ram of after.rams) {
-    const old = findPrevious<RamLike>(ram);
-    if (!old) continue;
-    const id = getRamRuntimeId(old);
-    ramInstanceIds.set(ram, id);
+    const origin = definitionOrigins.get(ram);
+    if (origin === undefined) continue;
+    const old = previousState.get(origin);
+    if (!old || old.kind !== "ram") continue;
+    ramInstanceIds.set(ram, old.id);
     // At another width, use what was saved the last time it had this one.
-    const data = widthKey(old) === widthKey(ram) ? old.data : snapshots.get(id)?.get(widthKey(ram));
-    if (data) {
-      ram.data = data.slice();
+    if (old.widthKey === widthKey(ram)) {
+      ram.data = restoreRamData(old.data);
+    } else {
+      const snapshot = snapshots.get(old.id)?.get(widthKey(ram));
+      if (snapshot) {
+        ram.data = restoreRamData(snapshot);
+      }
     }
   }
   for (const sub of after.subs) {
-    const old = findPrevious<{ localScope?: Scope }>(sub);
-    if (!old?.localScope || !sub.localScope) continue;
-    ramInstanceIds.set(sub, getRamRuntimeId(old));
-    copyInstanceState(old.localScope, sub.localScope, snapshots);
+    const origin = definitionOrigins.get(sub);
+    if (origin === undefined) continue;
+    const old = previousState.get(origin);
+    if (!old || old.kind !== "sub" || !old.localState || !sub.localScope) continue;
+    ramInstanceIds.set(sub, old.id);
+    copyInstanceState(old.localState, sub.localScope, snapshots);
   }
 }
 
@@ -187,17 +284,11 @@ function copyInstanceState(
  */
 export function carryOverInstanceState(parent: Scope, previous: Scope, next: Scope): void {
   snapshotDeletedSubCircuit(parent, previous);
-  copyInstanceState(previous, next, getOrCreateScopeHistory(parent).snapshots);
-}
-
-/**
- * Captures the latest RAM contents for all RAMs currently in the scope.
- */
-export function snapshotScopeRams(scope: Scope): void {
-  const state = getOrCreateScopeHistory(scope);
-  for (const ram of getScopeRams(scope)) {
-    snapshotRam(ram, state.snapshots);
-  }
+  copyInstanceState(
+    captureScopeState(previous),
+    next,
+    getOrCreateScopeHistory(parent).snapshots,
+  );
 }
 
 /**
@@ -212,10 +303,21 @@ export function snapshotDeletedRam(ram: RamLike): void {
 /**
  * Captures the RAMs inside a subcircuit instance right before it is deleted.
  */
-export function snapshotDeletedSubCircuit(parent: Scope, localScope: Scope): void {
+export function snapshotDeletedSubCircuit(
+  parent: Scope,
+  localScope: Scope,
+  sub?: object,
+): void {
   const state = getOrCreateScopeHistory(parent);
   for (const ram of getScopeRams(localScope)) {
     snapshotRam(ram, state.snapshots);
+  }
+  if (sub) {
+    const retained = instanceStates.get(localScope);
+    if (retained) {
+      state.subInstanceStates.set(getRamRuntimeId(sub), new Map(retained));
+    }
+    collectSubInstanceStates(localScope, state.subInstanceStates);
   }
 }
 
@@ -242,6 +344,15 @@ export function recordRamBackup(scope: Scope, pushedNewBackup: boolean): void {
         state.snapshots.delete(id);
       }
     }
+    const activeSubIds = new Set<number>([
+      ...state.backupIds.flatMap(flattenSubIds),
+      ...state.historyIds.flatMap(flattenSubIds),
+    ]);
+    for (const id of state.subInstanceStates.keys()) {
+      if (!activeSubIds.has(id)) {
+        state.subInstanceStates.delete(id);
+      }
+    }
   }
 }
 
@@ -260,11 +371,28 @@ function findRef<T extends RamRef>(
   return target.find(sameOrigin) ?? current?.find(sameOrigin);
 }
 
+function collectSubInstanceStates(
+  scope: Scope | undefined,
+  states = new Map<number, DetachedScopeState>(),
+): Map<number, DetachedScopeState> {
+  const { subs } = getScopeParts(scope);
+  for (const sub of subs) {
+    if (!sub.localScope) continue;
+    const retained = instanceStates.get(sub.localScope);
+    if (retained) {
+      states.set(getRamRuntimeId(sub), new Map(retained));
+    }
+    collectSubInstanceStates(sub.localScope, states);
+  }
+  return states;
+}
+
 function restoreRamsFromIds(
   rebuiltScope: Scope | undefined,
   targetIds: RamIds | undefined,
   snapshots: Map<number, RamSnapshot>,
   currentIds?: RamIds,
+  subInstanceStates?: Map<number, DetachedScopeState>,
 ): void {
   if (!targetIds) return;
   const { rams, subs } = getScopeParts(rebuiltScope);
@@ -278,9 +406,9 @@ function restoreRamsFromIds(
       widthRevisions.set(rebuiltRam, ref.revision);
     }
 
-    const data = snapshots.get(ref.id)?.get(widthKey(rebuiltRam));
-    if (data) {
-      rebuiltRam.data = data.slice();
+    const snapshot = snapshots.get(ref.id)?.get(widthKey(rebuiltRam));
+    if (snapshot) {
+      rebuiltRam.data = restoreRamData(snapshot);
     }
   });
 
@@ -289,10 +417,20 @@ function restoreRamsFromIds(
     if (!ref) return;
     // Keeps the ID stable, as instances built from this scope refer to it.
     ramInstanceIds.set(rebuiltSub, ref.id);
+    const retained = subInstanceStates?.get(ref.id);
+    if (retained && rebuiltSub.localScope) {
+      instanceStates.set(rebuiltSub.localScope, new Map(retained));
+    }
     const current = currentIds?.subs.find((sub) =>
       ref.origin === undefined ? sub.id === ref.id : sub.origin === ref.origin,
     );
-    restoreRamsFromIds(rebuiltSub.localScope, ref.tree, snapshots, current?.tree);
+    restoreRamsFromIds(
+      rebuiltSub.localScope,
+      ref.tree,
+      snapshots,
+      current?.tree,
+      subInstanceStates,
+    );
   });
 }
 
@@ -302,10 +440,19 @@ function restoreRamsFromIds(
 export function restoreRamStateOnUndo(originalScope: Scope, rebuiltScope: Scope): void {
   const state = getOrCreateScopeHistory(originalScope);
   const currentIds = snapshotIds(originalScope, state.snapshots);
+  // Keep live retained state in the history map so branches that remove an
+  // instance and later redo it still have the state of its absent elements.
+  collectSubInstanceStates(originalScope, state.subInstanceStates);
 
   const targetIndex = originalScope.backups.length - 2;
   const targetIds = targetIndex >= 0 ? state.backupIds[targetIndex] : undefined;
-  restoreRamsFromIds(rebuiltScope, targetIds, state.snapshots, currentIds);
+  restoreRamsFromIds(
+    rebuiltScope,
+    targetIds,
+    state.snapshots,
+    currentIds,
+    state.subInstanceStates,
+  );
 
   const popped = state.backupIds.pop();
   if (popped !== undefined) {
@@ -320,10 +467,17 @@ export function restoreRamStateOnUndo(originalScope: Scope, rebuiltScope: Scope)
 export function restoreRamStateOnRedo(originalScope: Scope, rebuiltScope: Scope): void {
   const state = getOrCreateScopeHistory(originalScope);
   const currentIds = snapshotIds(originalScope, state.snapshots);
+  collectSubInstanceStates(originalScope, state.subInstanceStates);
 
   const targetIds =
     state.historyIds.length > 0 ? state.historyIds[state.historyIds.length - 1] : undefined;
-  restoreRamsFromIds(rebuiltScope, targetIds, state.snapshots, currentIds);
+  restoreRamsFromIds(
+    rebuiltScope,
+    targetIds,
+    state.snapshots,
+    currentIds,
+    state.subInstanceStates,
+  );
 
   const popped = state.historyIds.pop();
   if (popped !== undefined) {
@@ -338,6 +492,13 @@ export function restoreRamStateOnRedo(originalScope: Scope, rebuiltScope: Scope)
 export function preserveRamStateAcrossClone(sourceScope: Scope, clonedScope: Scope): void {
   const state = getOrCreateScopeHistory(sourceScope);
   const ids = snapshotIds(sourceScope, state.snapshots);
-  restoreRamsFromIds(clonedScope, ids, state.snapshots);
+  collectSubInstanceStates(sourceScope, state.subInstanceStates);
+  restoreRamsFromIds(
+    clonedScope,
+    ids,
+    state.snapshots,
+    undefined,
+    state.subInstanceStates,
+  );
   scopeRamHistory.set(clonedScope, state);
 }

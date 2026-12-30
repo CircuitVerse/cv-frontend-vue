@@ -517,7 +517,7 @@ export default class SubCircuit extends CircuitElement implements ICircuitElemen
   }
 
   delete(): void {
-    snapshotDeletedSubCircuit(this.scope, this.localScope);
+    snapshotDeletedSubCircuit(this.scope, this.localScope, this);
     super.delete();
   }
 
