@@ -95,7 +95,9 @@ function decreaseValue() {
 function onNativeChange(event: Event) {
   const input = event.target as HTMLInputElement
   const raw = parseInt(input.value, 10)
-  if (isNaN(raw)) input.value = String(localValue.value)
+  // the clock field rejects out-of-range input; other fields still clamp
+  const rejected = props.propertyInputId === 'clockTime' && clamp(raw) !== raw
+  if (isNaN(raw) || rejected) input.value = String(localValue.value)
   else commitValue(clamp(raw))
 }
 </script>
