@@ -11,6 +11,15 @@ import { routes } from '#/router';
 import vuetify from '#/plugins/vuetify';
 import simulator from '#/pages/simulator.vue';
 
+const confirmSingleOptionMock = vi.fn();
+vi.mock('#/utils/confirm', async (importOriginal) => {
+    const actual = await importOriginal();
+    return {
+        ...actual,
+        confirmSingleOption: (...args) => confirmSingleOptionMock(...args),
+    };
+});
+
 vi.mock('codemirror', async (importOriginal) => {
     const actual = await importOriginal();
     return {
@@ -90,9 +99,43 @@ describe('Combinational Analysis Testing', () => {
         ).not.toThrow();
     });
 
+    beforeEach(() => {
+        confirmSingleOptionMock.mockClear();
+    });
+
     test('solveBooleanFunction returns a truth table instead of throwing', () => {
         const output = solveBooleanFunction(['A', 'B'], 'AB');
         expect(output).toEqual([0, 0, 0, 1]);
+        expect(confirmSingleOptionMock).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ['A+B', ['A', 'B'], [0, 1, 1, 1]],
+        ['(A+B)C', ['A', 'B', 'C'], [0, 0, 0, 1, 0, 1, 0, 1]],
+        ["((A+B)C)'", ['A', 'B', 'C'], [1, 1, 1, 0, 1, 0, 1, 0]],
+        ["A'(B+C)", ['A', 'B', 'C'], [0, 1, 1, 1, 0, 0, 0, 0]],
+    ])('solveBooleanFunction evaluates valid parenthesized expression %s', (expr, vars, expected) => {
+        const output = solveBooleanFunction(vars, expr);
+        expect(output).toEqual(expected);
+        expect(confirmSingleOptionMock).not.toHaveBeenCalled();
+    });
+
+    test.each([
+        ['missing closing parenthesis', ['A'], '(A'],
+        ['missing closing parenthesis in nested expression', ['A', 'B'], '((A+B)'],
+        ['missing closing parenthesis in longer expression', ['A', 'B'], 'A+(B'],
+        ['extra closing parenthesis', ['A'], 'A)'],
+        ['reversed parentheses', ['A'], ')('],
+    ])('solveBooleanFunction rejects unbalanced parentheses (%s: %s)', (_label, vars, expr) => {
+        let output;
+        expect(() => {
+            output = solveBooleanFunction(vars, expr);
+        }).not.toThrow();
+        expect(output).toBeUndefined();
+        expect(confirmSingleOptionMock).toHaveBeenCalledTimes(1);
+        expect(confirmSingleOptionMock).toHaveBeenCalledWith(
+            'Unbalanced parentheses in boolean expression.'
+        );
     });
 
     test('Generating Circuit from an editable (x/0/1) truth table', () => {
