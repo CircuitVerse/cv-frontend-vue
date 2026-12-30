@@ -75,15 +75,17 @@ export function handleSimulatorKeyDown(e: KeyboardEvent): void {
     simulationArea.controlDown = true;
   }
 
-  if (simulationArea.controlDown && e.key.charCodeAt(0) == 122 && !simulationArea.shiftDown) {
+  // Compare case-insensitively: Shift and Caps Lock report "Z" / "Y"
+  const key = e.key.toLowerCase();
+  if (simulationArea.controlDown && key === "z" && !simulationArea.shiftDown) {
     // detect the special CTRL-Z code
     undo();
   }
-  if (simulationArea.controlDown && e.key.charCodeAt(0) == 122 && simulationArea.shiftDown) {
-    // detect the special Cmd + shift + z code (macOs)
+  if (simulationArea.controlDown && key === "z" && simulationArea.shiftDown) {
+    // detect the special Ctrl/Cmd + Shift + Z code
     redo();
   }
-  if (simulationArea.controlDown && e.key.charCodeAt(0) == 121 && !simulationArea.shiftDown) {
+  if (simulationArea.controlDown && key === "y" && !simulationArea.shiftDown) {
     // detect the special ctrl + Y code (windows)
     redo();
   }

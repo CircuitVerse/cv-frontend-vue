@@ -393,9 +393,11 @@ export default function startListeners() {
                 simulationArea.controlDown = true
             }
 
+            // Compare case-insensitively: Shift and Caps Lock report "Z" / "Y"
+            const key = e.key.toLowerCase()
             if (
                 simulationArea.controlDown &&
-                e.key.charCodeAt(0) == 122 &&
+                key === 'z' &&
                 !simulationArea.shiftDown
             ) {
                 // detect the special CTRL-Z code
@@ -403,15 +405,15 @@ export default function startListeners() {
             }
             if (
                 simulationArea.controlDown &&
-                e.key.charCodeAt(0) == 122 &&
+                key === 'z' &&
                 simulationArea.shiftDown
             ) {
-                // detect the special Cmd + shift + z code (macOs)
+                // detect the special Ctrl/Cmd + Shift + Z code
                 redo()
             }
             if (
                 simulationArea.controlDown &&
-                e.key.charCodeAt(0) == 121 &&
+                key === 'y' &&
                 !simulationArea.shiftDown
             ) {
                 // detect the special ctrl + Y code (windows)
