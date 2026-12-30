@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { simulationArea } from '../src/simulationArea'
+import { simulationArea, clockTime } from '../src/simulationArea'
 
 vi.mock('../src/utils', () => ({ clockTick: vi.fn() }))
 
@@ -36,6 +36,7 @@ describe('changeClockTime', () => {
         simulationArea.changeClockTime(value)
 
         expect(simulationArea.timePeriod).toBe(800)
+        expect(clockTime.value).toBe(800)
         expect(simulationArea.ClockInterval).toBe(interval)
         expect(clearSpy).not.toHaveBeenCalled()
         expect(setSpy).not.toHaveBeenCalled()
@@ -52,6 +53,7 @@ describe('changeClockTime', () => {
         simulationArea.changeClockTime(value)
 
         expect(simulationArea.timePeriod).toBe(expected)
+        expect(clockTime.value).toBe(expected)
         expect(clearSpy).toHaveBeenCalledWith(interval)
         expect(setSpy).toHaveBeenCalledWith(expect.any(Function), expected)
     })
@@ -67,5 +69,12 @@ describe('changeClockTime', () => {
         expect(listener).toHaveBeenCalledTimes(1)
 
         window.removeEventListener('clockPeriodChanged', listener)
+    })
+
+    it('does not restart the timer for the same period', () => {
+        simulationArea.changeClockTime(800)
+
+        expect(clearSpy).not.toHaveBeenCalled()
+        expect(setSpy).not.toHaveBeenCalled()
     })
 })
