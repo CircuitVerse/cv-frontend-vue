@@ -11,6 +11,8 @@ import LSB from '../src/modules/LSB';
 import MSB from '../src/modules/MSB';
 import Counter from '../src/modules/Counter';
 import BitSelector from '../src/modules/BitSelector';
+import ConstantVal from '../src/modules/ConstantVal';
+import Splitter from '../src/modules/Splitter';
 import Scope, { scopeList } from '../src/circuit';
 import { runYosys } from '@yowasp/yosys';
 import { yosys2digitaljs } from 'yosys2digitaljs/core';
@@ -401,6 +403,67 @@ endmodule
             'prep -top check; flatten; sat -verify -prove ok 1');
 
         expect(logs).not.toContain('multiple conflicting drivers');
+        expect(logs).toContain('SUCCESS!');
+    }, 60000);
+
+    test('gives same-labelled Constants their own wires', async () => {
+        const scope = new Scope('SameLabelConstants');
+        scopeList[scope.id] = scope;
+        let code;
+        try {
+            ['0011', '0101'].forEach((value, index) => {
+                const constant = new ConstantVal(0, index * 100, scope, 'RIGHT', 4, value);
+                constant.label = 'k';
+                const output = new Output(200, index * 100, scope, 'LEFT', 4);
+                output.label = `y${index + 1}`;
+                constant.output1.connect(output.inp1);
+            });
+            code = verilog.exportVerilog(scope);
+        } finally {
+            delete scopeList[scope.id];
+        }
+        const proof = `
+module check(output ok);
+    wire [3:0] y1, y2;
+    SameLabelConstants dut(.y1(y1), .y2(y2));
+    assign ok = (y1 == 4'b0011) && (y2 == 4'b0101);
+endmodule
+`;
+        const logs = await checkVerilog(code + proof,
+            'prep -top check; flatten; sat -verify -prove ok 1');
+
+        expect(logs).toContain('SUCCESS!');
+    }, 60000);
+
+    test('keeps a renamed combiner wire clear of input names', async () => {
+        const scope = new Scope('CombinerExport');
+        scopeList[scope.id] = scope;
+        let code;
+        try {
+            const combiner = new Splitter(100, 0, scope, 'LEFT', 2, [1, 1]);
+            combiner.label = 'x';
+            ['x', 'x_1_cmb'].forEach((label, index) => {
+                const input = new Input(0, index * 100, scope, 'RIGHT', 1);
+                input.label = label;
+                input.output1.connect(combiner.outputs[index]);
+            });
+            const output = new Output(200, 0, scope, 'LEFT', 2);
+            output.label = 'y';
+            combiner.inp1.connect(output.inp1);
+            code = verilog.exportVerilog(scope);
+        } finally {
+            delete scopeList[scope.id];
+        }
+        const proof = `
+module check(input lo, hi, output ok);
+    wire [1:0] y;
+    CombinerExport dut(.x(lo), .x_1_cmb(hi), .y(y));
+    assign ok = (y == {hi, lo});
+endmodule
+`;
+        const logs = await checkVerilog(code + proof,
+            'prep -top check; flatten; sat -verify -prove ok 1');
+
         expect(logs).toContain('SUCCESS!');
     }, 60000);
 

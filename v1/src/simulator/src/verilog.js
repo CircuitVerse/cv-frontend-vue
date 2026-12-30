@@ -426,7 +426,6 @@ export var verilog = {
         // element and wire gets a name that isn't already used
         const reserved = [
             'Input',
-            'ConstantVal',
             'Clock',
             'Output',
             'SubCircuit',
@@ -446,6 +445,9 @@ export var verilog = {
                 scope[m][j].verilogLabel = reserved.includes(m)
                     ? name
                     : uniqueName(name, usedNames)
+                // A constant's output wire is named after the constant
+                if (m === 'ConstantVal')
+                    scope[m][j].output1.verilogLabel = scope[m][j].verilogLabel
             }
         }
         scope.verilogUsedNames = usedNames
