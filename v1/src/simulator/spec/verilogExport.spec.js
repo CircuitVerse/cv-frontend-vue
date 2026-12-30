@@ -208,6 +208,29 @@ function exportNotGate(label) {
     }
 }
 
+function exportSameLabelNotGates(inputLabel = 'b') {
+    const scope = new Scope('SameLabelExport');
+    scopeList[scope.id] = scope;
+
+    try {
+        const outputs = ['y1', 'y2'];
+        ['a', inputLabel].forEach((label, index) => {
+            const input = new Input(0, index * 100, scope, 'RIGHT', 4);
+            input.label = label;
+            const not = new NotGate(100, index * 100, scope, 'RIGHT', 4);
+            not.label = 'inv';
+            input.output1.connect(not.inp1);
+            const output = new Output(200, index * 100, scope, 'LEFT', 4);
+            output.label = outputs[index];
+            not.output1.connect(output.inp1);
+        });
+
+        return verilog.exportVerilog(scope);
+    } finally {
+        delete scopeList[scope.id];
+    }
+}
+
 async function checkVerilog(code, commands) {
     const logs = [];
     const capture = (bytes) => {
@@ -362,6 +385,22 @@ endmodule
             'prep -top check; flatten; sat -verify -prove ok 1');
 
         expect(logs).not.toContain('implicitly declared');
+        expect(logs).toContain('SUCCESS!');
+    }, 60000);
+
+        test.each(['b', 'inv_1_out'])('gives same-labelled NotGates their own wires (second input "%s")', async (inputLabel) => {
+        const code = exportSameLabelNotGates(inputLabel);
+        const proof = `
+module check(input [3:0] a, b, output ok);
+    wire [3:0] y1, y2;
+    SameLabelExport dut(.a(a), .${inputLabel}(b), .y1(y1), .y2(y2));
+    assign ok = (y1 == ~a) && (y2 == ~b);
+endmodule
+`;
+        const logs = await checkVerilog(code + proof,
+            'prep -top check; flatten; sat -verify -prove ok 1');
+
+        expect(logs).not.toContain('multiple conflicting drivers');
         expect(logs).toContain('SUCCESS!');
     }, 60000);
 

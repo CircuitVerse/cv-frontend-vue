@@ -19,6 +19,25 @@ export function sanitizeLabel(name) {
     return temp
 }
 
+// Verilog treats `\name ` and `name` as the same identifier
+export function plainName(name) {
+    return name.startsWith('\\') ? name.slice(1, -1) : name
+}
+
+// Returns name, or name with a numeric suffix if it is already used,
+// and marks the result as used
+export function uniqueName(name, usedNames) {
+    const escaped = name.startsWith('\\')
+    let candidate = name
+    for (let suffix = 1; usedNames.has(plainName(candidate)); suffix++) {
+        candidate = escaped
+            ? name.slice(0, -1) + '_' + suffix + ' '
+            : name + '_' + suffix
+    }
+    usedNames.add(plainName(candidate))
+    return candidate
+}
+
 export function generateNodeName(node, currentCount, totalCount) {
     if (node.verilogLabel) return node.verilogLabel
     var parentVerilogLabel = node.parent.verilogLabel
