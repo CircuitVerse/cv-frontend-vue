@@ -188,6 +188,26 @@ function exportBitSelector(bitWidth, data, index) {
     }
 }
 
+function exportNotGate(label) {
+    const scope = new Scope('NotExport');
+    scopeList[scope.id] = scope;
+
+    try {
+        const input = new Input(0, 100, scope, 'RIGHT', 4);
+        input.label = 'a';
+        const not = new NotGate(100, 100, scope, 'RIGHT', 4);
+        not.label = label;
+        input.output1.connect(not.inp1);
+        const output = new Output(200, 100, scope, 'LEFT', 4);
+        output.label = 'y';
+        not.output1.connect(output.inp1);
+
+        return verilog.exportVerilog(scope);
+    } finally {
+        delete scopeList[scope.id];
+    }
+}
+
 async function checkVerilog(code, commands) {
     const logs = [];
     const capture = (bytes) => {
@@ -481,6 +501,22 @@ endmodule`;
         expect(module).toContain(`assign ${out.label} = ${usedAnd.output1.verilogLabel};`);
         expect(module.match(/assign /g)).toHaveLength(2);
     });
+
+        test.each(['neg', 'neg[1]'])('declares and proves a 4-bit NotGate wire with label "%s"', async (label) => {
+        const code = exportNotGate(label);
+        const proof = `
+module check(input [3:0] a, output ok);
+    wire [3:0] y;
+    NotExport dut(.a(a), .y(y));
+    assign ok = (y == ~a);
+endmodule
+`;
+        const logs = await checkVerilog(code + proof,
+            'prep -top check; flatten; sat -verify -prove ok 1');
+
+        expect(logs).not.toContain('implicitly declared');
+        expect(logs).toContain('SUCCESS!');
+    }, 60000);
 
     describe.each([1, 2, 8])('%i-bit Counter export', (bitWidth) => {
         test.each([0, Math.min(3, 2 ** bitWidth - 1)])('matches simulator clock, reset and wraparound behavior with maximum %i', async (maximum) => {
