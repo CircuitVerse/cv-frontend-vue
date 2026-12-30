@@ -284,6 +284,8 @@ endmodule`;
                 play(scope, index === 0);
                 expect(scope.Output[0].inp1.value).toBe(expected);
             });
+            const exported = verilog.exportVerilog(scope);
+            expect(exported).toContain('module Dlatch(');
         } finally {
             global.globalScope = previousScope;
             delete scopeList[scope.id];
