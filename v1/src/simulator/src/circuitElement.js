@@ -25,7 +25,12 @@ import { generateNodeName } from './verilogHelpers'
  * @category circuitElement
  */
 export default class CircuitElement {
+    /** @type {number} */
+    propagationDelay
+
     constructor(x, y, scope, dir, bitWidth) {
+        // Declaration above is type-only; keep the inherited prototype default.
+        delete this.propagationDelay
         // Data member initializations
         this.x = x
         this.y = y
@@ -155,7 +160,7 @@ export default class CircuitElement {
     /**
      * To generate JSON-safe data that can be loaded
      * @memberof CircuitElement
-     * @return {object} - the data to be saved
+     * @return {import('./types/circuitElement.types').SavedCircuitElement} - the data to be saved
      */
     saveObject() {
         var data = {
@@ -993,6 +998,7 @@ export default class CircuitElement {
 }
 
 CircuitElement.prototype.alwaysResolve = false
+/** @type {number} */
 CircuitElement.prototype.propagationDelay = 10
 CircuitElement.prototype.tooltip = undefined
 CircuitElement.prototype.propagationDelayFixed = false
