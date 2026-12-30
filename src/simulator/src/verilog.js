@@ -289,8 +289,9 @@ export var verilog = {
         // Generate Wire Initialization Code
         for (var bitWidth = 1; bitWidth <= 32; bitWidth++) {
             var wireList = scope.verilogWireList[bitWidth]
-            // Hack for splitter
-            wireList = wireList.filter((x) => !x.includes('['))
+            // Skip splitter part-selects like a[3:0] or a[2]. Escaped names
+            // like `\neg[1]_out ` end with a space, so they are still declared
+            wireList = wireList.filter((x) => !/\[\d+(:\d+)?\]$/.test(x))
             if (wireList.length == 0) continue
             if (bitWidth == 1) output += '  wire ' + wireList.join(', ') + ';\n'
             else
