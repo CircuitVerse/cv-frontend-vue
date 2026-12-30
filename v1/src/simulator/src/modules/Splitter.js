@@ -282,7 +282,7 @@ export default class Splitter extends CircuitElement {
             }
             for (var i = 0; i < this.splitCount; i++) {
                 // A 1-bit input is a scalar, which Verilog cannot index.
-                if (this.bitWidth == 1 && this.splitCount == 1)
+                if (this.bitWidth == 1 && this.bitWidthSplit.join() == '1')
                     var label = inpLabel
                 else if (this.bitWidthSplit[i] > 1)
                     var label =
