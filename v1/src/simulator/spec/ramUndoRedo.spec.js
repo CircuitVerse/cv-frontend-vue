@@ -1306,4 +1306,108 @@ describe('RAM undo/redo preservation (v1)', () => {
         expect(restored.data[4]).toBe(42);
         expect(1 in restored.data).toBe(false);
     });
+
+    test('detached instance RAM width snapshots survive an unrelated parent backup', () => {
+        const parent = globalScope;
+        const child = newCircuit('Child');
+        new Input(50, 50, child, 'RIGHT', 1);
+        scheduleBackup(child);
+
+        globalScope = parent;
+        new SubCircuit(300, 300, parent, child.id);
+        scheduleBackup(parent);
+
+        let time = Date.now() + 2000;
+        let childScope = child;
+
+        // Add an 8-bit RAM to the definition and rebuild the parent instance.
+        globalScope = childScope;
+        new RAM(100, 100, childScope, 'RIGHT', 8, 10);
+        scheduleBackup(childScope);
+        childScope.timeStamp = time += 1000;
+        globalScope = parent;
+        parent.reset();
+        const ram = () => parent.SubCircuit[0].localScope.RAM[0];
+        ram().data[0] = 22;
+        const ramId = getRamRuntimeId(ram());
+
+        // Change the definition RAM to 16-bit and rebuild the parent instance.
+        childScope.RAM[0].newBitWidth(16);
+        scheduleBackup(childScope);
+        childScope.timeStamp = time += 1000;
+        parent.reset();
+        expect(ram().bitWidth).toBe(16);
+        ram().data[0] = 33;
+
+        // Delete the definition RAM and rebuild the parent instance.
+        childScope.RAM[0].delete();
+        scheduleBackup(childScope);
+        childScope.timeStamp = time += 1000;
+        parent.reset();
+        expect(parent.SubCircuit[0].localScope.RAM).toHaveLength(0);
+
+        // An unrelated parent backup prunes snapshots of IDs absent from backups.
+        new AndGate(250, 100, parent, 'RIGHT', 2, 1);
+        scheduleBackup(parent);
+
+        // Undo the deletion in the definition and rebuild: the 16-bit value returns.
+        globalScope = childScope;
+        undo(childScope);
+        childScope = globalScope;
+        childScope.timeStamp = time += 1000;
+        globalScope = parent;
+        parent.reset();
+        const restored16 = parent.SubCircuit[0].localScope.RAM[0];
+        expect(restored16.bitWidth).toBe(16);
+        expect(restored16.data[0]).toBe(33);
+        expect(getRamRuntimeId(restored16)).toBe(ramId);
+
+        // Undo the width change and rebuild: the original 8-bit value returns.
+        globalScope = childScope;
+        undo(childScope);
+        childScope = globalScope;
+        childScope.timeStamp = time += 1000;
+        globalScope = parent;
+        parent.reset();
+        const restored8 = parent.SubCircuit[0].localScope.RAM[0];
+        expect(restored8.bitWidth).toBe(8);
+        expect(restored8.data[0]).toBe(22);
+        expect(getRamRuntimeId(restored8)).toBe(ramId);
+    });
+
+    test('definition RAM deletion before parent undo keeps live instance RAM identity and value', () => {
+        const parent = globalScope;
+        const child = newCircuit('Child');
+        new Input(50, 50, child, 'RIGHT', 1);
+        new RAM(100, 100, child, 'RIGHT', 8, 4);
+        scheduleBackup(child);
+
+        const instance = placeInParent(parent, child);
+        instance.localScope.RAM[0].data[0] = 0;
+        instance.localScope.RAM[0].data[3] = 42;
+        const ramId = getRamRuntimeId(instance.localScope.RAM[0]);
+
+        // Delete the RAM in the definition without rebuilding the parent instance.
+        switchCircuit(child.id);
+        globalScope.RAM[0].delete();
+        scheduleBackup(globalScope);
+        switchCircuit(parent.id);
+
+        // Undo the parent edit before the scheduled instance rebuild.
+        undo(parent);
+        expect(globalScope.SubCircuit[0].localScope.RAM).toHaveLength(0);
+
+        // Restore the definition RAM and rebuild the parent instance.
+        switchCircuit(child.id);
+        undo(globalScope);
+        globalScope.timeStamp = Date.now() + 5000;
+        switchCircuit(parent.id);
+        globalScope.reset();
+
+        const restored = globalScope.SubCircuit[0].localScope.RAM[0];
+        expect(getRamRuntimeId(restored)).toBe(ramId);
+        expect(restored.data[0]).toBe(0);
+        expect(restored.data[3]).toBe(42);
+        expect(1 in restored.data).toBe(false);
+    });
 });

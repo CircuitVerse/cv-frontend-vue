@@ -107,6 +107,21 @@ function flattenSubIds(ids: RamIds): number[] {
   return ids.subs.flatMap((sub) => [sub.id, ...flattenSubIds(sub.tree)]);
 }
 
+function collectDetachedRamIds(
+  state: DetachedScopeState | undefined,
+  ids = new Set<number>(),
+): Set<number> {
+  if (!state) return ids;
+  for (const element of state.values()) {
+    if (element.kind === "ram") {
+      ids.add(element.id);
+    } else {
+      collectDetachedRamIds(element.localState, ids);
+    }
+  }
+  return ids;
+}
+
 function getOrCreateScopeHistory(scope: Scope): RamScopeHistory {
   let state = scopeRamHistory.get(scope);
   if (!state) {
@@ -313,9 +328,9 @@ export function snapshotDeletedSubCircuit(
     snapshotRam(ram, state.snapshots);
   }
   if (sub) {
-    const retained = instanceStates.get(localScope);
-    if (retained) {
-      state.subInstanceStates.set(getRamRuntimeId(sub), new Map(retained));
+    const captured = captureScopeState(localScope);
+    if (captured.size > 0) {
+      state.subInstanceStates.set(getRamRuntimeId(sub), captured);
     }
     collectSubInstanceStates(localScope, state.subInstanceStates);
   }
@@ -337,13 +352,8 @@ export function recordRamBackup(scope: Scope, pushedNewBackup: boolean): void {
     }
     state.backupIds.push(ids);
     state.historyIds = [];
+    collectSubInstanceStates(scope, state.subInstanceStates);
 
-    const activeIds = new Set<number>(state.backupIds.flatMap(flattenIds));
-    for (const id of state.snapshots.keys()) {
-      if (!activeIds.has(id)) {
-        state.snapshots.delete(id);
-      }
-    }
     const activeSubIds = new Set<number>([
       ...state.backupIds.flatMap(flattenSubIds),
       ...state.historyIds.flatMap(flattenSubIds),
@@ -351,6 +361,15 @@ export function recordRamBackup(scope: Scope, pushedNewBackup: boolean): void {
     for (const id of state.subInstanceStates.keys()) {
       if (!activeSubIds.has(id)) {
         state.subInstanceStates.delete(id);
+      }
+    }
+    const activeIds = new Set<number>(state.backupIds.flatMap(flattenIds));
+    for (const detached of state.subInstanceStates.values()) {
+      collectDetachedRamIds(detached, activeIds);
+    }
+    for (const id of state.snapshots.keys()) {
+      if (!activeIds.has(id)) {
+        state.snapshots.delete(id);
       }
     }
   }
@@ -378,9 +397,9 @@ function collectSubInstanceStates(
   const { subs } = getScopeParts(scope);
   for (const sub of subs) {
     if (!sub.localScope) continue;
-    const retained = instanceStates.get(sub.localScope);
-    if (retained) {
-      states.set(getRamRuntimeId(sub), new Map(retained));
+    const captured = captureScopeState(sub.localScope);
+    if (captured.size > 0) {
+      states.set(getRamRuntimeId(sub), captured);
     }
     collectSubInstanceStates(sub.localScope, states);
   }
