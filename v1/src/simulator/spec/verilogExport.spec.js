@@ -332,7 +332,7 @@ endmodule`;
                 devices: {
                     a: { type: 'Input', net: 'a', bits: 4 },
                     b: { type: 'Input', net: 'b', bits: 4 },
-                    gate: { type, bits: { in1: 4, in2: 4, out: 1 } },
+                    gate: { type, bits: { in1: 4, in2: 4, out: 1 }, signed: { in1: false, in2: false } },
                     out: { type: 'Output', net: 'out', bits: 1 },
                 },
                 connectors: [
@@ -431,6 +431,38 @@ endmodule`;
             delete scopeList[scope.id];
         }
     }, 60000);
+
+    test('exports a signed 1-bit operand without indexing it', () => {
+        const previousScope = global.globalScope;
+        const scope = new Scope('SignedScalarExport');
+        scopeList[scope.id] = scope;
+        global.globalScope = scope;
+
+        try {
+            YosysJSON2CV({
+                devices: {
+                    a: { type: 'Input', net: 'a', bits: 1 },
+                    b: { type: 'Input', net: 'b', bits: 32 },
+                    gate: { type: 'Lt', bits: { in1: 1, in2: 32, out: 1 }, signed: { in1: true, in2: true } },
+                    out: { type: 'Output', net: 'out', bits: 1 },
+                },
+                connectors: [
+                    { from: { id: 'a', port: 'out' }, to: { id: 'gate', port: 'in1' } },
+                    { from: { id: 'b', port: 'out' }, to: { id: 'gate', port: 'in2' } },
+                    { from: { id: 'gate', port: 'out' }, to: { id: 'out', port: 'in' } },
+                ],
+            }, scope, 'comparison', {}, true);
+
+            const code = verilog.exportVerilog(scope);
+            expect(code).toMatch(/input a;/);
+            expect(code).not.toMatch(/\ba\[/);
+            // The sign of b goes into the top bit of a's operand, and a fills the rest.
+            expect(code).toContain(`{b[31],${Array(31).fill('a').join(',')}}`);
+        } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+        }
+    });
 
     test('imported signed comparison updates when an input changes sign', () => {
         const previousScope = global.globalScope;
