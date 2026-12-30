@@ -433,15 +433,23 @@ export var verilog = {
         const usedNames = new Set()
         for (const m of reserved) {
             for (const element of scope[m]) {
-                usedNames.add(plainName(sanitizeLabel(element.label)))
+                // Only default subcircuit labels aren't sanitized yet
+                const label =
+                    m === 'SubCircuit'
+                        ? sanitizeLabel(element.label)
+                        : element.label
+                usedNames.add(plainName(label))
             }
         }
         for (var i = 0; i < moduleList.length; i++) {
             var m = moduleList[i]
             for (var j = 0; j < scope[m].length; j++) {
+                // Constant labels were already sanitized above
                 const name =
-                    sanitizeLabel(scope[m][j].label) ||
-                    scope[m][j].verilogName() + '_' + j
+                    m === 'ConstantVal'
+                        ? scope[m][j].label
+                        : sanitizeLabel(scope[m][j].label) ||
+                          scope[m][j].verilogName() + '_' + j
                 scope[m][j].verilogLabel = reserved.includes(m)
                     ? name
                     : uniqueName(name, usedNames)

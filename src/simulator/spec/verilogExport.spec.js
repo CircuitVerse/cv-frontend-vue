@@ -467,6 +467,47 @@ endmodule
         expect(logs).toContain('SUCCESS!');
     }, 60000);
 
+    test('keeps names valid when labels end with a space', async () => {
+        const scope = new Scope('TrailingSpaceExport');
+        scopeList[scope.id] = scope;
+        let code;
+        try {
+            const input = new Input(0, 0, scope, 'RIGHT', 4);
+            input.label = 'foo_1 ';
+            const not = new NotGate(100, 0, scope, 'RIGHT', 4);
+            not.label = 'foo';
+            input.output1.connect(not.inp1);
+            const constants = [['foo', '0101'], ['k ', '0011'], ['k ', '0110']];
+            ['y1', 'y2', 'y3', 'y4'].forEach((label, index) => {
+                const output = new Output(200, index * 100, scope, 'LEFT', 4);
+                output.label = label;
+                if (index === 0) {
+                    not.output1.connect(output.inp1);
+                    return;
+                }
+                const [constantLabel, value] = constants[index - 1];
+                const constant = new ConstantVal(0, index * 100, scope, 'RIGHT', 4, value);
+                constant.label = constantLabel;
+                constant.output1.connect(output.inp1);
+            });
+            code = verilog.exportVerilog(scope);
+        } finally {
+            delete scopeList[scope.id];
+        }
+        const proof = `
+module check(input [3:0] a, output ok);
+    wire [3:0] y1, y2, y3, y4;
+    TrailingSpaceExport dut(.foo_1(a), .y1(y1), .y2(y2), .y3(y3), .y4(y4));
+    assign ok = (y1 == ~a) && (y2 == 4'b0101) && (y3 == 4'b0011) && (y4 == 4'b0110);
+endmodule
+`;
+        const logs = await checkVerilog(code + proof,
+            'prep -top check; flatten; sat -verify -prove ok 1');
+
+        expect(logs).not.toContain('conflicting');
+        expect(logs).toContain('SUCCESS!');
+    }, 60000);
+
     describe.each([1, 2, 8])('%i-bit Counter export', (bitWidth) => {
         test.each([0, Math.min(3, 2 ** bitWidth - 1)])('matches simulator clock, reset and wraparound behavior with maximum %i', async (maximum) => {
             const { code, samples } = exportCounter(bitWidth, maximum);
