@@ -96,13 +96,15 @@
                         Time:
                         <input
                             ref="timeInput"
-                            v-model.lazy="timePeriod"
+                            :value="timePeriod"
                             class="objectPropertyAttributeEmbed embed-time-input"
                             min="50"
                             type="number"
                             style="width: 48px"
                             step="10"
                             name="changeClockTime"
+                            @change="onTimePeriodChange"
+                            @focus="($event.target as HTMLInputElement).value = String(simulationArea.timePeriod)"
                         />
                     </div>
                     <div v-if="hasClockTime">
@@ -165,7 +167,14 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, onBeforeMount, onMounted, watch, computed } from 'vue'
+import {
+    ref,
+    onBeforeMount,
+    onMounted,
+    onBeforeUnmount,
+    watch,
+    computed,
+} from 'vue'
 import { useRoute } from 'vue-router'
 import { simulationArea, changeClockTime } from '#/simulator/src/simulationArea'
 import {
@@ -218,7 +227,16 @@ const selectedTheme = computed(() => localStorage.getItem('theme'));
 //     simulationArea.timePeriod = val
 // })
 
-watch(timePeriod, (val) => {
+// T key and project loading change the period outside this component
+function syncTimePeriod() {
+    timePeriod.value = simulationArea.timePeriod
+    if (timeInput.value) {
+        timeInput.value.value = String(simulationArea.timePeriod)
+    }
+}
+
+function onTimePeriodChange(event: Event) {
+    let val = Number((event.target as HTMLInputElement).value)
     scheduleUpdate()
     updateCanvasSet(true)
     wireToBeCheckedSet(1)
@@ -239,7 +257,7 @@ watch(timePeriod, (val) => {
             timeInput.value.value = String(simulationArea.timePeriod)
         }
     }
-})
+}
 
 watch(clockEnabled, (val) => {
     scheduleUpdate()
@@ -270,8 +288,13 @@ onMounted(() => {
 })
 
 onMounted(() => {
+    window.addEventListener('clockPeriodChanged', syncTimePeriod)
     startListeners()
     setup()
+})
+
+onBeforeUnmount(() => {
+    window.removeEventListener('clockPeriodChanged', syncTimePeriod)
 })
 
 function zoomInEmbed() {

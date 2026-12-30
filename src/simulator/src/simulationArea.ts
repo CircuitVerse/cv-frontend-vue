@@ -60,6 +60,8 @@ const simulationArea: SimulationArea = {
     }
     simulationArea.timePeriod = time;
     simulationArea.ClockInterval = setInterval(clockTick, time);
+    // let the UI show the new period
+    window.dispatchEvent(new Event("clockPeriodChanged"));
   },
   clear() {
     if (!this.context) {
