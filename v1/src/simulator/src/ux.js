@@ -382,6 +382,89 @@ export function setupPanels() {
     })
 }
 
+export function fitPanelToViewport(panelSelector) {
+    const el = /** @type {HTMLElement} */ (document.querySelector(panelSelector))
+    if (!el) return
+
+    const viewportH = window.innerHeight
+    let viewportW = window.innerWidth
+    const navbarH = 60
+    const maxAllowedH = viewportH - navbarH - 10
+
+    if (el.offsetHeight > maxAllowedH) {
+        el.style.height = `${maxAllowedH}px`
+        const body = /** @type {HTMLElement} */ (el.querySelector('.panel-body'))
+        if (body) {
+            body.style.height = `${maxAllowedH - 40}px`
+            body.style.overflow = 'auto'
+        }
+    }
+
+    let rect = el.getBoundingClientRect()
+
+    if (rect.bottom > viewportH) {
+        const overflow = rect.bottom - viewportH
+
+        const transform = el.style.transform
+        const translateMatch = transform.match(/translate\(([^,]+),\s*([^)]+)\)/)
+        
+        if (translateMatch) {
+            const translateX = parseFloat(translateMatch[1])
+            const translateY = parseFloat(translateMatch[2])
+            const maxUpward = rect.top - navbarH
+            const adjustment = Math.min(overflow + 10, maxUpward)
+            const newTranslateY = translateY - overflow - 10
+
+            el.style.transform = `translate(${translateX}px, ${newTranslateY}px)`
+            el.dispatchEvent(new CustomEvent('panel:reposition', {
+                detail: { translateX, translateY: newTranslateY }
+            }))
+        } else {
+            const maxUpward = rect.top - navbarH
+            const adjustment = Math.min(overflow + 10, maxUpward)
+            const newTop = rect.top - adjustment
+            el.style.top = `${newTop}px`
+
+        }
+    }
+
+    rect = el.getBoundingClientRect()
+
+    if (rect.right > viewportW) {
+        const overflowX = rect.right - viewportW
+        const transform = el.style.transform
+        const translateMatch = transform.match(/translate\(([^,]+),\s*([^)]+)\)/)
+
+        if (translateMatch) {
+            const translateX = parseFloat(translateMatch[1])
+            const translateY = parseFloat(translateMatch[2])
+            const maxLeftward = rect.left
+            const adjustmentX = Math.min(overflowX + 10, maxLeftward)
+            const newTranslateX = translateX - adjustmentX
+
+            el.style.transform = `translate(${newTranslateX}px, ${translateY}px)`
+            el.dispatchEvent(new CustomEvent('panel:reposition', {
+                detail: { translateX: newTranslateX, translateY }
+            }))
+        } else {
+            const maxLeftward = rect.left
+            const adjustmentX = Math.min(overflowX + 10, maxLeftward)
+            el.style.left = `${rect.left - adjustmentX}px`
+        }
+    }
+
+    rect = el.getBoundingClientRect()
+
+    if (rect.right > viewportW) {
+        const body = /** @type {HTMLElement} */ (el.querySelector('.panel-body'))
+        if (body) body.style.overflowX = 'auto'
+    }
+
+    if (rect.height > maxAllowedH) {
+        el.style.height = `${maxAllowedH}px`
+    }
+}
+
 export function setupPanelListeners(panelSelector) {
     var headerSelector = `${panelSelector} .panel-header`
     var minimizeSelector = `${panelSelector} .minimize`
@@ -406,6 +489,16 @@ export function setupPanelListeners(panelSelector) {
             $(minimizeSelector).hide()
             $(maximizeSelector).show()
             minimized = true
+
+            const el = /** @type {HTMLElement} */ (document.querySelector(panelSelector))
+            if (el) {
+                el.style.height = ''
+                const body = /** @type {HTMLElement} */ (el.querySelector('.panel-body'))
+                if (body) {
+                    body.style.height = ''
+                    body.style.overflow = ''
+                }
+            }
         })
     // Maximize
     $(maximizeSelector)
@@ -415,6 +508,14 @@ export function setupPanelListeners(panelSelector) {
             $(minimizeSelector).show()
             $(maximizeSelector).hide()
             minimized = false
+
+            setTimeout(() => {
+                requestAnimationFrame(() => {
+                    requestAnimationFrame(() => {
+                        fitPanelToViewport(panelSelector)
+                    })
+                })
+            }, 50)
         })
 }
 
