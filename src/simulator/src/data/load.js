@@ -148,6 +148,12 @@ export function loadScope(scope, data) {
     })
     removeBugNodes(scope) // To be deprecated
 
+    // Initialize previous coordinates for restored nodes so they are not treated as newly placed
+    for (let i = 0; i < scope.allNodes.length; i++) {
+        scope.allNodes[i].prevx = scope.allNodes[i].absX()
+        scope.allNodes[i].prevy = scope.allNodes[i].absY()
+    }
+
     // If Verilog Circuit Metadata exists, then restore
     if (data.verilogMetadata) {
         scope.verilogMetadata = data.verilogMetadata
