@@ -1,7 +1,11 @@
+import { updateVerilogSource } from './data/verilogMetadata'
 import {
+    scopeList,
     createNewCircuitScope,
     switchCircuit,
     changeCircuitName,
+    removeCircuitTab,
+    withConstructionScope,
 } from './circuit'
 import { synthesizeVerilog } from './synthesis/clientSynthesis.js'
 import { computeLayout, computePortLayout } from './synthesis/circuitLayout.js';
@@ -41,6 +45,7 @@ import { toRefs } from 'vue'
 
 var editor
 var verilogMode = false
+const verilogDrafts = new Map()
 
 export async function createVerilogCircuit() {
     const returned = await createNewCircuitScope(
@@ -64,7 +69,8 @@ export async function createVerilogCircuit() {
 
 export function saveVerilogCode() {
     var code = editor.getValue()
-    globalScope.verilogMetadata.code = code
+    verilogDrafts.delete(String(globalScope.id))
+    updateVerilogSource(globalScope.verilogMetadata, code)
     generateVerilogCircuit(code)
 }
 
@@ -95,8 +101,32 @@ function clearVerilogOutput() {
     getSynthesisStore().clearMessages();
 }
 
+export function saveVerilogDraft(id) {
+    if (editor && id !== undefined) {
+        verilogDrafts.set(String(id), editor.getValue())
+    }
+}
+
+export function clearVerilogDrafts() {
+    verilogDrafts.clear()
+}
+
+export function restoreVerilogDraft() {
+    const draft = verilogDrafts.get(String(globalScope.id))
+    editor.setValue(draft !== undefined ? draft : globalScope.verilogMetadata.code)
+}
+
 export function resetVerilogCode() {
+    verilogDrafts.delete(String(globalScope.id))
     editor.setValue(globalScope.verilogMetadata.code)
+}
+
+function withSynthesisScope(scope, build) {
+    if (scopeList[scope.id] !== scope) {
+        setVerilogOutput('Target circuit was closed before synthesis finished', 'info')
+        return
+    }
+    return withConstructionScope(scope, build)
 }
 
 export function hasVerilogCodeChanges() {
@@ -136,7 +166,7 @@ export function verilogModeSet(mode) {
             showProperties(undefined)
             showProperties(simulationArea.lastSelected)
         }
-        resetVerilogCode()
+        restoreVerilogDraft()
     } else {
         getVerilogStore().hideTerminal();
 
@@ -317,25 +347,28 @@ export default function generateVerilogCircuit(
         })
         : serverSynthesis(verilogCode)
 
-    synthesisPromise
-        .then((circuitData) => {
+    return synthesisPromise
+        .then((circuitData) => withSynthesisScope(scope, () => {
             scope.initialize()
-            for (var id in scope.verilogMetadata.subCircuitScopeIds)
+            for (const id of scope.verilogMetadata.subCircuitScopeIds) {
                 delete scopeList[id]
+                removeCircuitTab(id)
+            }
             scope.verilogMetadata.subCircuitScopeIds = []
-            scope.verilogMetadata.code = verilogCode
+            verilogDrafts.delete(String(scope.id))
+            updateVerilogSource(scope.verilogMetadata, verilogCode)
             var subCircuitScope = {}
             YosysJSON2CV(
                 circuitData,
-                globalScope,
+                scope,
                 'verilogCircuit',
                 subCircuitScope,
                 true
             )
-            changeCircuitName(circuitData.name)
+            changeCircuitName(circuitData.name, scope.id)
             showMessage('Verilog Circuit Successfully Created')
             setVerilogOutput('Verilog Circuit Successfully Created', 'success')
-        })
+        }))
         .catch((error) => {
             if (isDesktop) {
                 if (error.name === 'SynthesisTimeoutError') {

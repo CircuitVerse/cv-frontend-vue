@@ -379,6 +379,9 @@ function restoreScopeMetadata(
   scope.verilogMetadata = {
     ...circuitData.verilogMetadata,
     subCircuitScopeIds: [...circuitData.verilogMetadata.subCircuitScopeIds],
+    ...(circuitData.verilogMetadata.files !== undefined
+      ? { files: { ...circuitData.verilogMetadata.files } }
+      : {}),
   };
 }
 

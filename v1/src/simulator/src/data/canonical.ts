@@ -830,12 +830,20 @@ export async function canonicaliseScope(
 
   console.log(`[canonical] Canonical hash for scope "${scope.name}": ${canonicalHash}`);
 
-  const verilogMetadata = {
+  const verilogMetadata: CanonicalScope["verilogMetadata"] = {
     isVerilogCircuit: scope.verilogMetadata.isVerilogCircuit,
     isMainCircuit: scope.verilogMetadata.isMainCircuit,
     code: scope.verilogMetadata.code,
     subCircuitScopeIds: [...scope.verilogMetadata.subCircuitScopeIds],
   };
+
+  if (scope.verilogMetadata.files !== undefined) {
+    verilogMetadata.files = { ...scope.verilogMetadata.files };
+  }
+
+  if (scope.verilogMetadata.topLevelFile !== undefined) {
+    verilogMetadata.topLevelFile = scope.verilogMetadata.topLevelFile;
+  }
 
   const projectMetadata = {
     name: scope.name || "Untitled",

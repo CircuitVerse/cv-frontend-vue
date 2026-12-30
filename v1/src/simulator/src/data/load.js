@@ -12,7 +12,7 @@ import { simulationArea } from '../simulationArea'
 import { changeClockEnable } from '../sequential'
 
 import { loadSubCircuit } from '../subcircuit'
-import { scheduleBackup } from './backupCircuit'
+import { normalizeVerilogMetadata, scheduleBackup } from './backupCircuit'
 import { showProperties } from '../ux'
 import { constructNodeConnections, loadNode, replace } from '../node'
 import { generateId } from '../utils'
@@ -148,9 +148,9 @@ export function loadScope(scope, data) {
     })
     removeBugNodes(scope) // To be deprecated
 
-    // If Verilog Circuit Metadata exists, then restore
+    // If Verilog Circuit Metadata exists, then restore and migrate legacy format
     if (data.verilogMetadata) {
-        scope.verilogMetadata = data.verilogMetadata
+        scope.verilogMetadata = normalizeVerilogMetadata(data.verilogMetadata)
     }
 
     // If Test exists, then restore
