@@ -106,6 +106,7 @@
                 "circuit": "सर्किट:",
                 "clock_time": "घड़ी का समय (मिलीसेकंड):",
                 "clock_enabled": "घड़ी इनेबल किया गया:",
+                "step_clock": "चरण",
                 "lite_mode": "लाइट मोड:",
                 "edit_layout": "लेआउट संपादित करें",
                 "delete_circuit": "सर्किट हटाएं"

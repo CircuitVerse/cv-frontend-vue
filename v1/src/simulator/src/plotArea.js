@@ -74,6 +74,7 @@ const plotArea = {
     reset() {
         this.cycleCount = 0
         this.cycleTime = new Date().getTime()
+        this.executionStartTime = this.cycleTime
         this.lastLogText = ''
         this.lastLogColor = ''
         this.lastLogEl = null

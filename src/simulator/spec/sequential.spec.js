@@ -4,9 +4,11 @@ import circuitData from './circuits/sequential-circuitdata.json';
 import testData from './testData/sequential-testdata.json';
 import { runAll } from '../src/testbench';
 import { play } from '../src/engine';
+import * as engine from '../src/engine';
 import Input from '../src/modules/Input';
 import DflipFlop from '../src/sequential/DflipFlop';
 import Counter from '../src/modules/Counter';
+import Flag from '../src/modules/Flag';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
 import { createRouter, createWebHistory } from 'vue-router';
@@ -14,6 +16,9 @@ import i18n from '#/locales/i18n';
 import { routes } from '#/router';
 import vuetify from '#/plugins/vuetify';
 import simulator from '#/pages/simulator.vue';
+import { simulationArea } from '../src/simulationArea';
+import { stepClockCycle } from '../src/utils';
+import plotArea from '../src/plotArea';
 
 vi.mock('codemirror', async (importOriginal) => {
     const actual = await importOriginal();
@@ -30,6 +35,7 @@ vi.mock('codemirror-editor-vue3', () => ({
 describe('Simulator Sequential Element Testing', () => {
     let pinia;
     let router;
+    let simulatorWrapper;
 
     beforeAll(async () => {
         pinia = createPinia();
@@ -40,10 +46,10 @@ describe('Simulator Sequential Element Testing', () => {
             routes,
         });
 
-        const elem = document.createElement('div')
+        const elem = document.createElement('div');
 
         if (document.body) {
-            document.body.appendChild(elem)
+            document.body.appendChild(elem);
         }
 
         global.document.createRange = vi.fn(() => ({
@@ -68,7 +74,7 @@ describe('Simulator Sequential Element Testing', () => {
 
         global.globalScope = global.globalScope || {};
 
-        mount(simulator, {
+        simulatorWrapper = mount(simulator, {
             global: {
                 plugins: [pinia, router, i18n, vuetify],
             },
@@ -107,6 +113,92 @@ describe('Simulator Sequential Element Testing', () => {
         expect(result.summary.passed).toBe(4);
     });
 
+    test('manual clock step advances two timeline positions while preserving paused state', () => {
+        load(circuitData);
+
+        const clocks = globalScope.Clock;
+        expect(clocks.length).toBeGreaterThan(0);
+
+        const previousClockEnabled = false;
+        simulationArea.clockEnabled = previousClockEnabled;
+        const interval = simulationArea.ClockInterval;
+        const initialCycleCount = plotArea.cycleCount;
+        const toggleSpy = vi.spyOn(clocks[0], 'toggleState');
+        const cycleSpy = vi.spyOn(plotArea, 'nextCycle');
+
+        stepClockCycle();
+
+        expect(toggleSpy).toHaveBeenCalledTimes(2);
+        expect(cycleSpy).toHaveBeenCalledTimes(2);
+        expect(plotArea.cycleCount).toBe(initialCycleCount + 2);
+        expect(simulationArea.clockEnabled).toBe(previousClockEnabled);
+        expect(simulationArea.ClockInterval).toBe(interval);
+
+        toggleSpy.mockRestore();
+        cycleSpy.mockRestore();
+    });
+
+    test('manual clock step stops after the first propagation error', () => {
+        load(circuitData);
+
+        const clocks = globalScope.Clock;
+        expect(clocks.length).toBeGreaterThan(0);
+
+        const previousClockEnabled = true;
+        simulationArea.clockEnabled = previousClockEnabled;
+        engine.errorDetectedSet(false);
+
+        const toggleSpy = vi.spyOn(clocks[0], 'toggleState').mockImplementationOnce(() => {
+            engine.errorDetectedSet(true);
+        });
+
+        stepClockCycle();
+
+        expect(toggleSpy).toHaveBeenCalledTimes(1);
+        expect(simulationArea.clockEnabled).toBe(previousClockEnabled);
+
+        toggleSpy.mockRestore();
+        engine.errorDetectedSet(false);
+    });
+
+    test('manual clock step preserves the automatic timer phase and enabled state', () => {
+        load(circuitData);
+
+        const previousClockEnabled = true;
+        simulationArea.clockEnabled = previousClockEnabled;
+
+        if (simulationArea.ClockInterval != null) {
+            clearInterval(simulationArea.ClockInterval);
+        }
+
+        const clearSpy = vi.spyOn(globalThis, 'clearInterval');
+        const setSpy = vi.spyOn(globalThis, 'setInterval');
+        const automaticTick = vi.fn();
+        simulationArea.timePeriod = 500;
+        const interval = setInterval(automaticTick, simulationArea.timePeriod);
+        simulationArea.ClockInterval = interval;
+
+        clearSpy.mockClear();
+        setSpy.mockClear();
+
+        stepClockCycle();
+
+        expect(clearSpy).not.toHaveBeenCalled();
+        expect(setSpy).not.toHaveBeenCalled();
+        expect(simulationArea.ClockInterval).toBe(interval);
+        expect(simulationArea.clockEnabled).toBe(previousClockEnabled);
+
+        vi.advanceTimersByTime(499);
+        expect(automaticTick).not.toHaveBeenCalled();
+        vi.advanceTimersByTime(1);
+        expect(automaticTick).toHaveBeenCalledTimes(1);
+
+        clearInterval(interval);
+        simulationArea.ClockInterval = null;
+        clearSpy.mockRestore();
+        setSpy.mockRestore();
+    });
+
     test('Counter fed by a flip-flop does not count on a forced reset', () => {
         const clk = new Input(0, 0, globalScope, 'RIGHT', 1);
         const high = new Input(0, 100, globalScope, 'RIGHT', 1);
@@ -126,5 +218,61 @@ describe('Simulator Sequential Element Testing', () => {
         play(globalScope, true);
         play(globalScope, true);
         expect(counter.value).toBe(1);
+    });
+
+    test('paused manual stepping keeps waveform timestamps ordered after a timeline reset', () => {
+        load(circuitData);
+
+        const previousClockEnabled = simulationArea.clockEnabled;
+
+        try {
+            plotArea.executionStartTime = plotArea.cycleTime - 100000;
+            plotArea.reset();
+
+            expect(plotArea.executionStartTime).toBe(plotArea.cycleTime);
+
+            const flag = new Flag(0, 0, globalScope);
+            expect(globalScope.Flag).toContain(flag);
+
+            flag.plotValues = [[0, flag.inp1.value]];
+            simulationArea.clockEnabled = false;
+
+            const initialCycleCount = plotArea.cycleCount;
+            stepClockCycle();
+
+            expect(plotArea.cycleCount).toBe(initialCycleCount + 2);
+
+            flag.inp1.value = flag.inp1.value === 0 ? 1 : 0;
+            flag.resolve();
+
+            const timestamps = flag.plotValues.map((sample) => sample[0]);
+            expect(timestamps.length).toBeGreaterThanOrEqual(2);
+            expect(timestamps[0]).toBe(0);
+            expect(timestamps.every((time, index) => index === 0 || time >= timestamps[index - 1])).toBe(true);
+        } finally {
+            simulationArea.clockEnabled = previousClockEnabled;
+        }
+    });
+
+    test('Step button stops Space keydown propagation without preventing activation', () => {
+        const stepButton = simulatorWrapper.findAll('button').find((button) => button.text().trim() === 'Step');
+        expect(stepButton).toBeDefined();
+
+        const windowSpy = vi.fn();
+        window.addEventListener('keydown', windowSpy);
+
+        const event = new KeyboardEvent('keydown', {
+            key: ' ',
+            code: 'Space',
+            keyCode: 32,
+            bubbles: true,
+            cancelable: true,
+        });
+        stepButton.element.dispatchEvent(event);
+
+        expect(event.defaultPrevented).toBe(false);
+        expect(windowSpy).not.toHaveBeenCalled();
+
+        window.removeEventListener('keydown', windowSpy);
     });
 });

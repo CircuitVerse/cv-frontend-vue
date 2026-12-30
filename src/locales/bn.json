@@ -120,6 +120,7 @@
                 "circuit": "সার্কিট:",
                 "clock_time": "ঘড়ির সময় (মিলিসেকেন্ড):",
                 "clock_enabled": "ঘড়ি সক্রিয়:",
+                "step_clock": "ধাপ",
                 "lite_mode": "লাইট মোড:",
                 "edit_layout": "লেআউট সম্পাদনা করুন",
                 "delete_circuit": "সার্কিট মুছে ফেলুন"

@@ -106,6 +106,7 @@
                 "circuit": "Circuit:",
                 "clock_time": "Clock Time (ms):",
                 "clock_enabled": "Clock Enabled:",
+                "step_clock": "Step",
                 "lite_mode": "Lite Mode:",
                 "edit_layout": "Edit Layout",
                 "delete_circuit": "Delete Circuit"

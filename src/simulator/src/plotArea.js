@@ -73,6 +73,7 @@ const plotArea = {
     reset() {
         this.cycleCount = 0
         this.cycleTime = new Date().getTime()
+        this.executionStartTime = this.cycleTime
         for (var i = 0; i < globalScope.Flag.length; i++) {
             globalScope.Flag[i].plotValues = [
                 [0, globalScope.Flag[i].inp1.value],
