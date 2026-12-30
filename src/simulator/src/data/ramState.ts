@@ -234,27 +234,41 @@ export function linkInstanceToDefinition(localScope: Scope, definition: Scope): 
   }
 }
 
-function captureScopeState(scope: Scope): DetachedScopeState {
+function captureScopeState(
+  scope: Scope,
+  states?: Map<number, DetachedScopeState>,
+  snapshots?: Map<number, RamSnapshot>,
+): DetachedScopeState {
   const { rams, subs } = getScopeParts(scope);
   const state: DetachedScopeState = new Map(instanceStates.get(scope));
   for (const ram of rams) {
     const origin = definitionOrigins.get(ram);
     if (origin === undefined) continue;
+    const ramId = getRamRuntimeId(ram);
+    const widthKeyRam = widthKey(ram);
+    const existingSnapshot = snapshots?.get(ramId)?.get(widthKeyRam);
     state.set(origin, {
       kind: "ram",
-      id: getRamRuntimeId(ram),
-      widthKey: widthKey(ram),
-      data: captureRamData(ram),
+      id: ramId,
+      widthKey: widthKeyRam,
+      data: existingSnapshot ?? captureRamData(ram),
     });
   }
   for (const sub of subs) {
+    const localState = sub.localScope
+      ? captureScopeState(sub.localScope, states, snapshots)
+      : undefined;
     const origin = definitionOrigins.get(sub);
-    if (origin === undefined) continue;
-    state.set(origin, {
-      kind: "sub",
-      id: getRamRuntimeId(sub),
-      localState: sub.localScope ? captureScopeState(sub.localScope) : undefined,
-    });
+    if (origin !== undefined) {
+      state.set(origin, {
+        kind: "sub",
+        id: getRamRuntimeId(sub),
+        localState,
+      });
+    }
+    if (states && localState && localState.size > 0) {
+      states.set(getRamRuntimeId(sub), localState);
+    }
   }
   return state;
 }
@@ -300,7 +314,7 @@ function copyInstanceState(
 export function carryOverInstanceState(parent: Scope, previous: Scope, next: Scope): void {
   snapshotDeletedSubCircuit(parent, previous);
   copyInstanceState(
-    captureScopeState(previous),
+    captureScopeState(previous, undefined, getOrCreateScopeHistory(parent).snapshots),
     next,
     getOrCreateScopeHistory(parent).snapshots,
   );
@@ -328,11 +342,10 @@ export function snapshotDeletedSubCircuit(
     snapshotRam(ram, state.snapshots);
   }
   if (sub) {
-    const captured = captureScopeState(localScope);
+    const captured = captureScopeState(localScope, state.subInstanceStates, state.snapshots);
     if (captured.size > 0) {
       state.subInstanceStates.set(getRamRuntimeId(sub), captured);
     }
-    collectSubInstanceStates(localScope, state.subInstanceStates);
   }
 }
 
@@ -352,7 +365,7 @@ export function recordRamBackup(scope: Scope, pushedNewBackup: boolean): void {
     }
     state.backupIds.push(ids);
     state.historyIds = [];
-    collectSubInstanceStates(scope, state.subInstanceStates);
+    collectSubInstanceStates(scope, state.subInstanceStates, state.snapshots);
 
     const activeSubIds = new Set<number>([
       ...state.backupIds.flatMap(flattenSubIds),
@@ -379,31 +392,47 @@ export function recordRamBackup(scope: Scope, pushedNewBackup: boolean): void {
 // come from the current definition, so they match by definition element, falling
 // back to the live instance for elements added after the backup was taken.
 function findRef<T extends RamRef>(
-  target: T[],
+  target: T[] | undefined,
   current: T[] | undefined,
   element: object,
   index: number,
 ): T | undefined {
   const origin = definitionOrigins.get(element);
-  if (origin === undefined) return target[index];
+  if (origin === undefined) return target?.[index];
   const sameOrigin = (ref: T) => ref.origin === origin;
-  return target.find(sameOrigin) ?? current?.find(sameOrigin);
+  return target?.find(sameOrigin) ?? current?.find(sameOrigin);
 }
 
 function collectSubInstanceStates(
   scope: Scope | undefined,
   states = new Map<number, DetachedScopeState>(),
+  snapshots?: Map<number, RamSnapshot>,
 ): Map<number, DetachedScopeState> {
   const { subs } = getScopeParts(scope);
   for (const sub of subs) {
     if (!sub.localScope) continue;
-    const captured = captureScopeState(sub.localScope);
+    const captured = captureScopeState(sub.localScope, states, snapshots);
     if (captured.size > 0) {
       states.set(getRamRuntimeId(sub), captured);
     }
-    collectSubInstanceStates(sub.localScope, states);
   }
   return states;
+}
+
+function restoreRamFromRetained(
+  ram: RamLike,
+  retained: DetachedRamState,
+  snapshots: Map<number, RamSnapshot>,
+): void {
+  ramInstanceIds.set(ram, retained.id);
+  if (retained.widthKey === widthKey(ram)) {
+    ram.data = restoreRamData(retained.data);
+    return;
+  }
+  const snapshot = snapshots.get(retained.id)?.get(widthKey(ram));
+  if (snapshot) {
+    ram.data = restoreRamData(snapshot);
+  }
 }
 
 function restoreRamsFromIds(
@@ -412,13 +441,21 @@ function restoreRamsFromIds(
   snapshots: Map<number, RamSnapshot>,
   currentIds?: RamIds,
   subInstanceStates?: Map<number, DetachedScopeState>,
+  retainedState?: DetachedScopeState,
 ): void {
-  if (!targetIds) return;
+  if (!targetIds && !retainedState) return;
   const { rams, subs } = getScopeParts(rebuiltScope);
 
   rams.forEach((rebuiltRam, i) => {
-    const ref = findRef(targetIds.rams, currentIds?.rams, rebuiltRam, i);
-    if (!ref) return;
+    const ref = findRef(targetIds?.rams, currentIds?.rams, rebuiltRam, i);
+    if (!ref) {
+      const origin = definitionOrigins.get(rebuiltRam);
+      const retained = origin === undefined ? undefined : retainedState?.get(origin);
+      if (retained?.kind === "ram") {
+        restoreRamFromRetained(rebuiltRam, retained, snapshots);
+      }
+      return;
+    }
     ramInstanceIds.set(rebuiltRam, ref.id);
     // Instance RAMs take their revision from the definition instead.
     if (ref.origin === undefined && ref.revision !== undefined) {
@@ -432,23 +469,39 @@ function restoreRamsFromIds(
   });
 
   subs.forEach((rebuiltSub, i) => {
-    const ref = findRef(targetIds.subs, currentIds?.subs, rebuiltSub, i);
-    if (!ref) return;
+    const ref = findRef(targetIds?.subs, currentIds?.subs, rebuiltSub, i);
+    let subId: number;
+    let tree: RamIds | undefined;
+    let currentTree: RamIds | undefined;
+    let retained: DetachedScopeState | undefined;
+    if (ref) {
+      subId = ref.id;
+      tree = ref.tree;
+      const current = currentIds?.subs.find((sub) =>
+        ref.origin === undefined ? sub.id === ref.id : sub.origin === ref.origin,
+      );
+      currentTree = current?.tree;
+      retained = subInstanceStates?.get(ref.id);
+    } else {
+      const origin = definitionOrigins.get(rebuiltSub);
+      const retainedEntry =
+        origin === undefined ? undefined : retainedState?.get(origin);
+      if (retainedEntry?.kind !== "sub") return;
+      subId = retainedEntry.id;
+      retained = retainedEntry.localState ?? subInstanceStates?.get(subId);
+    }
     // Keeps the ID stable, as instances built from this scope refer to it.
-    ramInstanceIds.set(rebuiltSub, ref.id);
-    const retained = subInstanceStates?.get(ref.id);
+    ramInstanceIds.set(rebuiltSub, subId);
     if (retained && rebuiltSub.localScope) {
       instanceStates.set(rebuiltSub.localScope, new Map(retained));
     }
-    const current = currentIds?.subs.find((sub) =>
-      ref.origin === undefined ? sub.id === ref.id : sub.origin === ref.origin,
-    );
     restoreRamsFromIds(
       rebuiltSub.localScope,
-      ref.tree,
+      tree,
       snapshots,
-      current?.tree,
+      currentTree,
       subInstanceStates,
+      retained,
     );
   });
 }

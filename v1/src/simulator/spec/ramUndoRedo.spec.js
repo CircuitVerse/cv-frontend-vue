@@ -1410,4 +1410,203 @@ describe('RAM undo/redo preservation (v1)', () => {
         expect(restored.data[3]).toBe(42);
         expect(1 in restored.data).toBe(false);
     });
+    test('nested subtree is captured only once per backup operation', () => {
+        const makeRam = (value) => {
+            const data = createSparseArray(16);
+            if (value !== undefined) data[0] = value;
+            return { objectType: 'RAM', bitWidth: 8, addressWidth: 4, data };
+        };
+        const leafDefinition = { RAM: [makeRam(0)], SubCircuit: [] };
+        const leafRam = makeRam(0);
+        const leafInstance = { RAM: [leafRam], SubCircuit: [] };
+        linkInstanceToDefinition(leafInstance, leafDefinition);
+
+        const wrapperDefinitionSub = { localScope: leafDefinition };
+        const wrapperDefinition = { RAM: [], SubCircuit: [wrapperDefinitionSub] };
+        const wrapperSub = { localScope: leafInstance };
+        const wrapperInstance = { RAM: [], SubCircuit: [wrapperSub] };
+        linkInstanceToDefinition(wrapperInstance, wrapperDefinition);
+
+        const parentSub = { localScope: wrapperInstance };
+        const parent = {
+            RAM: [],
+            SubCircuit: [parentSub],
+            backups: [],
+            history: [],
+        };
+        const forEachSpy = vi.spyOn(leafRam.data, 'forEach');
+        parent.backups.push('b0');
+        recordRamBackup(parent, true);
+
+        // Nested subtree is captured only once per backup operation
+        // (snapshotIds populates snapshots; captureScopeState reuses them).
+        expect(forEachSpy).toHaveBeenCalledTimes(1);
+    });
+
+    test('returning instance RAM restores from retained state when both ID trees lack it', () => {
+        const parent = globalScope;
+        const child = newCircuit('Child');
+        new Input(50, 50, child, 'RIGHT', 1);
+        new RAM(100, 100, child, 'RIGHT', 8, 4);
+        scheduleBackup(child);
+
+        const instance = placeInParent(parent, child);
+        instance.localScope.RAM[0].data[0] = 22;
+        const ramId = getRamRuntimeId(instance.localScope.RAM[0]);
+        scheduleBackup(parent);
+
+        let time = Date.now() + 2000;
+        const inChild = (edit) => {
+            switchCircuit(child.id);
+            edit();
+            globalScope.timeStamp = time += 1000;
+            switchCircuit(parent.id);
+            parent.reset();
+        };
+
+        inChild(() => {
+            globalScope.RAM[0].delete();
+            scheduleBackup(globalScope);
+        });
+        expect(parent.SubCircuit[0].localScope.RAM).toHaveLength(0);
+
+        new AndGate(250, 100, parent, 'RIGHT', 2, 1);
+        scheduleBackup(parent);
+        new AndGate(350, 100, parent, 'RIGHT', 2, 1);
+        scheduleBackup(parent);
+
+        // Restore the definition RAM without rebuilding the live parent instance.
+        switchCircuit(child.id);
+        undo(globalScope);
+        switchCircuit(parent.id);
+        expect(parent.SubCircuit[0].localScope.RAM).toHaveLength(0);
+
+        undo(parent);
+        const restored = globalScope.SubCircuit[0].localScope.RAM[0];
+        expect(getRamRuntimeId(restored)).toBe(ramId);
+        expect(restored.data[0]).toBe(22);
+        expect(1 in restored.data).toBe(false);
+    });
+
+    test('nested returning RAM restores from retained state when both ID trees lack it', () => {
+        const parent = globalScope;
+        const leaf = newCircuit('Leaf');
+        new Input(50, 50, leaf, 'RIGHT', 1);
+        new RAM(100, 100, leaf, 'RIGHT', 8, 4);
+        scheduleBackup(leaf);
+
+        const wrapper = newCircuit('Wrapper');
+        globalScope = wrapper;
+        new Input(50, 50, wrapper, 'RIGHT', 1);
+        new SubCircuit(200, 200, wrapper, leaf.id);
+        scheduleBackup(wrapper);
+
+        const instance = placeInParent(parent, wrapper);
+        const nestedRam = instance.localScope.SubCircuit[0].localScope.RAM[0];
+        nestedRam.data[0] = 0;
+        nestedRam.data[3] = 44;
+        const nestedRamId = getRamRuntimeId(nestedRam);
+        scheduleBackup(parent);
+
+        let time = Date.now() + 2000;
+        const resetParentFrom = (circuit, edit) => {
+            switchCircuit(circuit.id);
+            edit();
+            globalScope.timeStamp = time += 1000;
+            switchCircuit(parent.id);
+            parent.reset();
+        };
+
+        resetParentFrom(leaf, () => {
+            globalScope.RAM[0].delete();
+            scheduleBackup(globalScope);
+        });
+        const nestedRams = () =>
+            parent.SubCircuit[0].localScope.SubCircuit[0].localScope.RAM;
+        expect(nestedRams()).toHaveLength(0);
+
+        new AndGate(250, 100, parent, 'RIGHT', 2, 1);
+        scheduleBackup(parent);
+        new AndGate(350, 100, parent, 'RIGHT', 2, 1);
+        scheduleBackup(parent);
+
+        switchCircuit(leaf.id);
+        undo(globalScope);
+        switchCircuit(parent.id);
+        expect(nestedRams()).toHaveLength(0);
+
+        undo(parent);
+        const restored = globalScope.SubCircuit[0].localScope.SubCircuit[0].localScope.RAM[0];
+        expect(getRamRuntimeId(restored)).toBe(nestedRamId);
+        expect(restored.data[0]).toBe(0);
+        expect(restored.data[3]).toBe(44);
+        expect(1 in restored.data).toBe(false);
+    });
+
+    test('returning instance RAM uses retained width snapshot when the width differs', () => {
+        const parent = globalScope;
+        const child = newCircuit('Child');
+        new Input(50, 50, child, 'RIGHT', 1);
+        new RAM(100, 100, child, 'RIGHT', 8, 4);
+        scheduleBackup(child);
+
+        const instance = placeInParent(parent, child);
+        instance.localScope.RAM[0].data[0] = 22;
+        const ramId = getRamRuntimeId(instance.localScope.RAM[0]);
+        scheduleBackup(parent);
+
+        let time = Date.now() + 2000;
+        let childScope = child;
+        const resetParent = () => {
+            childScope.timeStamp = time += 1000;
+            switchCircuit(parent.id);
+            parent.reset();
+        };
+
+        switchCircuit(child.id);
+        globalScope.RAM[0].newBitWidth(16);
+        scheduleBackup(globalScope);
+        resetParent();
+        expect(instance.localScope.RAM[0].bitWidth).toBe(16);
+        instance.localScope.RAM[0].data[0] = 33;
+        scheduleBackup(parent);
+
+        switchCircuit(child.id);
+        undo(globalScope);
+        childScope = globalScope;
+        resetParent();
+        expect(instance.localScope.RAM[0].bitWidth).toBe(8);
+        expect(instance.localScope.RAM[0].data[0]).toBe(22);
+        expect(getRamRuntimeId(instance.localScope.RAM[0])).toBe(ramId);
+
+        // Restore the 16-bit definition, then delete the RAM and rebuild the
+        // parent so its retained state is at the 8-bit width.
+        switchCircuit(child.id);
+        redo(globalScope);
+        childScope = globalScope;
+        expect(childScope.RAM[0].bitWidth).toBe(16);
+        childScope.RAM[0].delete();
+        scheduleBackup(childScope);
+        resetParent();
+        expect(parent.SubCircuit[0].localScope.RAM).toHaveLength(0);
+
+        new AndGate(250, 100, parent, 'RIGHT', 2, 1);
+        scheduleBackup(parent);
+        new AndGate(350, 100, parent, 'RIGHT', 2, 1);
+        scheduleBackup(parent);
+
+        switchCircuit(child.id);
+        undo(globalScope);
+        expect(globalScope.RAM[0].bitWidth).toBe(16);
+        switchCircuit(parent.id);
+        expect(parent.SubCircuit[0].localScope.RAM).toHaveLength(0);
+        undo(parent);
+
+        const restored = globalScope.SubCircuit[0].localScope.RAM[0];
+        expect(restored.bitWidth).toBe(16);
+        expect(restored.addressWidth).toBe(4);
+        expect(restored.data.length).toBe(16);
+        expect(restored.data[0]).toBe(33);
+        expect(getRamRuntimeId(restored)).toBe(ramId);
+    });
 });
