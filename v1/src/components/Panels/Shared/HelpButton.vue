@@ -11,11 +11,15 @@
 </template>
 
 <script lang="ts" setup>
+import { computed } from 'vue'
+import { getHelpLink } from '../../../utils/helpLink'
+
 const props = defineProps({
     obj: { type: Object, default: undefined },
 })
-const helplink = props.obj ?. helplink
+const helplink = computed(() => getHelpLink(props.obj?.helplink))
 function helpButtonClick() {
-	window.open(helplink)
+	const link = helplink.value
+	if (link) window.open(link, '_blank', 'noopener,noreferrer')
 }
 </script>
