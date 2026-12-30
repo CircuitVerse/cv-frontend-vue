@@ -294,11 +294,13 @@ endmodule`;
 
     // Newer Yosys versions infer $adlatch themselves, the pinned one needs it written out.
     test.each([
-        ['active-high', 1, 0],
-        ['active-low', 0, 1],
-    ])('simulates a compiled latch with an %s enable and reset', async (_, on, off) => {
+        [1, 1],
+        [1, 0],
+        [0, 1],
+        [0, 0],
+    ])('simulates a compiled latch with enable polarity %i and reset polarity %i', async (enablePolarity, resetPolarity) => {
         const code = `module reset_latch(input en, rst, input [3:0] d, output [3:0] q);
-    \\$adlatch #(.WIDTH(4), .EN_POLARITY(1'b${on}), .ARST_POLARITY(1'b${on}), .ARST_VALUE(4'd9))
+    \\$adlatch #(.WIDTH(4), .EN_POLARITY(1'b${enablePolarity}), .ARST_POLARITY(1'b${resetPolarity}), .ARST_VALUE(4'd9))
         latch (.EN(en), .ARST(rst), .D(d), .Q(q));
 endmodule`;
         const result = await runYosys(
@@ -316,12 +318,12 @@ endmodule`;
             YosysJSON2CV(circuit, scope, 'reset_latch', {}, true);
             const [en, rst, d] = ['en', 'rst', 'd'].map((label) => scope.Input.find((input) => input.label === label));
             const steps = [
-                [on, off, 5, 5], [off, off, 3, 5], [off, on, 3, 9],
-                [off, off, 3, 9], [on, off, 3, 3], [on, on, 3, 9], [on, off, 3, 3],
+                [1, 0, 5, 5], [0, 0, 3, 5], [0, 1, 3, 9], [0, 0, 3, 9],
+                [1, 0, 3, 3], [1, 1, 3, 9], [0, 0, 3, 9], [1, 1, 3, 9], [1, 0, 3, 3],
             ];
             steps.forEach(([enable, reset, data, expected], index) => {
-                en.state = enable;
-                rst.state = reset;
+                en.state = enable ? enablePolarity : 1 - enablePolarity;
+                rst.state = reset ? resetPolarity : 1 - resetPolarity;
                 d.state = data;
                 play(scope, index === 0);
                 expect(scope.Output[0].inp1.value, `step ${index}`).toBe(expected);

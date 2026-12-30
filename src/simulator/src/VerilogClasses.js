@@ -1078,18 +1078,6 @@ class verilogDff {
                 this.notGateEnable = new NotGate(0, 0)
                 this.notGateEnable.output1.connect(this.enableInput)
                 this.enableInput = this.notGateEnable.inp1
-                if (arst != undefined) {
-                    // Delay the data as well, or it changes before the latch closes.
-                    this.dataBuffer = new Buffer(
-                        0,
-                        0,
-                        undefined,
-                        undefined,
-                        this.bitWidth
-                    )
-                    this.dataBuffer.output1.connect(this.dInput)
-                    this.dInput = this.dataBuffer.inp1
-                }
             }
             return
         }
@@ -1158,7 +1146,16 @@ class verilogDff {
             undefined,
             this.bitWidth
         )
-        this.resetMux.output1.connect(this.latch.dInp)
+        // Delay the data, or it can change before the latch closes.
+        this.dataBuffer = new Buffer(
+            0,
+            0,
+            undefined,
+            undefined,
+            this.bitWidth
+        )
+        this.resetMux.output1.connect(this.dataBuffer.inp1)
+        this.dataBuffer.output1.connect(this.latch.dInp)
         this.dInput = this.resetMux.inp[0]
 
         this.arst_value_constant = new ConstantVal(
