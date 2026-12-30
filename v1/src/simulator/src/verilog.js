@@ -433,7 +433,7 @@ export var verilog = {
         const usedNames = new Set()
         for (const m of reserved) {
             for (const element of scope[m]) {
-                usedNames.add(plainName(element.label))
+                usedNames.add(plainName(sanitizeLabel(element.label)))
             }
         }
         for (var i = 0; i < moduleList.length; i++) {

@@ -875,7 +875,7 @@ export default class CircuitElement {
                     this.objectType != 'Clock' &&
                     this.nodeList[i].connections.length > 0
                 ) {
-                                        if (!this.nodeList[i].verilogLabel) {
+                    if (!this.nodeList[i].verilogLabel) {
                         const name = generateNodeName(
                             this.nodeList[i],
                             output_count,
