@@ -54,14 +54,20 @@ const simulationArea: SimulationArea = {
     this.mouseDown = false;
   },
   changeClockTime(t: number) {
-    if (t < 50) {
+    const time = Number(t);
+    if (!Number.isFinite(time) || time < 50 || time > 2147483647) {
       return;
     }
     if (simulationArea.ClockInterval != null) {
       clearInterval(simulationArea.ClockInterval);
     }
-    simulationArea.timePeriod = t;
-    simulationArea.ClockInterval = setInterval(clockTick, t);
+    const changed = time !== simulationArea.timePeriod;
+    simulationArea.timePeriod = time;
+    simulationArea.ClockInterval = setInterval(clockTick, time);
+    // let the UI show the new period
+    if (changed) {
+      window.dispatchEvent(new Event("clockPeriodChanged"));
+    }
   },
   clear() {
     if (!this.context) {
