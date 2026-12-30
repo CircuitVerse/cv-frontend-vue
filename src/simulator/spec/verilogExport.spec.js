@@ -275,6 +275,85 @@ describe('Verilog export', () => {
         setup();
     });
 
+    test.each([
+        ['en', 1, 0],
+        ['!en', 0, 1],
+    ])('simulates a compiled latch enabled by %s', async (condition, on, off) => {
+        const code = `module latch_test(input en, input [3:0] d, output reg [3:0] q);
+    always @* if (${condition}) q = d;
+endmodule`;
+        const result = await runYosys(
+            ['-p', 'read_verilog input.v; setattr -mod -unset top; hierarchy -auto-top; proc; opt; memory -nomap; wreduce -memx; opt -full; write_json output.json'],
+            { 'input.v': code },
+            { stdout: () => {}, stderr: () => {} },
+        );
+        const circuit = yosys2digitaljs(JSON.parse(result['output.json']));
+        const previousScope = global.globalScope;
+        const scope = new Scope('CompiledLatch');
+        scopeList[scope.id] = scope;
+        global.globalScope = scope;
+
+        try {
+            YosysJSON2CV(circuit, scope, 'latch_test', {}, true);
+            const en = scope.Input.find(input => input.label === 'en');
+            const d = scope.Input.find(input => input.label === 'd');
+            const steps = [[on, 5, 5], [on, 10, 10], [off, 3, 10], [on, 3, 3]];
+            steps.forEach(([enable, data, expected], index) => {
+                en.state = enable;
+                d.state = data;
+                play(scope, index === 0);
+                expect(scope.Output[0].inp1.value).toBe(expected);
+            });
+            const exported = verilog.exportVerilog(scope);
+            expect(exported).toContain('module Dlatch(');
+        } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+        }
+    }, 60000);
+
+    // Newer Yosys versions infer $adlatch themselves, the pinned one needs it written out.
+    test.each([
+        [1, 1],
+        [1, 0],
+        [0, 1],
+        [0, 0],
+    ])('simulates a compiled latch with enable polarity %i and reset polarity %i', async (enablePolarity, resetPolarity) => {
+        const code = `module reset_latch(input en, rst, input [3:0] d, output [3:0] q);
+    \\$adlatch #(.WIDTH(4), .EN_POLARITY(1'b${enablePolarity}), .ARST_POLARITY(1'b${resetPolarity}), .ARST_VALUE(4'd9))
+        latch (.EN(en), .ARST(rst), .D(d), .Q(q));
+endmodule`;
+        const result = await runYosys(
+            ['-p', 'read_verilog -icells input.v; hierarchy -auto-top; proc; opt; write_json output.json'],
+            { 'input.v': code },
+            { stdout: () => {}, stderr: () => {} },
+        );
+        const circuit = yosys2digitaljs(JSON.parse(result['output.json']));
+        const previousScope = global.globalScope;
+        const scope = new Scope('CompiledResetLatch');
+        scopeList[scope.id] = scope;
+        global.globalScope = scope;
+
+        try {
+            YosysJSON2CV(circuit, scope, 'reset_latch', {}, true);
+            const [en, rst, d] = ['en', 'rst', 'd'].map((label) => scope.Input.find((input) => input.label === label));
+            const steps = [
+                [1, 0, 5, 5], [0, 0, 3, 5], [0, 1, 3, 9], [0, 0, 3, 9],
+                [1, 0, 3, 3], [1, 1, 3, 9], [0, 0, 3, 9], [1, 1, 3, 9], [1, 0, 3, 3],
+            ];
+            steps.forEach(([enable, reset, data, expected], index) => {
+                en.state = enable ? enablePolarity : 1 - enablePolarity;
+                rst.state = reset ? resetPolarity : 1 - resetPolarity;
+                d.state = data;
+                play(scope, index === 0);
+                expect(scope.Output[0].inp1.value, `step ${index}`).toBe(expected);
+            });
+        } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+        }
+    }, 60000);
+
     test('simulates compiled 32-bit multiplication without losing product bits', async () => {
         const code = `module multiplier(input [31:0] a, b, output [31:0] product);
     assign product = a * b;

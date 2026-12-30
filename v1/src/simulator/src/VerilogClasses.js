@@ -22,6 +22,7 @@ import Button from './modules/Button'
 import LSB from './modules/LSB'
 import ALU from './modules/ALU'
 import DflipFlop from './sequential/DflipFlop'
+import Dlatch from './sequential/Dlatch'
 import Clock from './sequential/Clock'
 import verilogRAM from './sequential/verilogRAM'
 
@@ -1103,6 +1104,24 @@ class verilogDff {
             this.bitWidth = getBitWidth(deviceJSON['bits'])
         }
 
+        // The converter also sends latches as Dff, with an enable but no clock.
+        const { clock, enable, arst } = deviceJSON['polarity']
+        if (clock == undefined && enable != undefined) {
+            this.latch = new Dlatch(0, 0, undefined, undefined, this.bitWidth)
+            this.enableInput = this.latch.clockInp
+            this.dInput = this.latch.dInp
+            this.qOutput = this.latch.qOutput
+            if (arst != undefined) {
+                this.addLatchReset(arst, deviceJSON['arst_value'])
+            }
+            if (enable == false) {
+                this.notGateEnable = new NotGate(0, 0)
+                this.notGateEnable.output1.connect(this.enableInput)
+                this.enableInput = this.notGateEnable.inp1
+            }
+            return
+        }
+
         this.dff = new DflipFlop(0, 0, undefined, undefined, this.bitWidth)
         this.clockInput = this.dff.clockInp
         this.arstInput = this.dff.reset
@@ -1152,6 +1171,50 @@ class verilogDff {
 
         this.dInput = this.dff.dInp
         this.qOutput = this.dff.qOutput
+    }
+
+    // While the reset is on, the latch is enabled and stores the reset value.
+    addLatchReset(polarity, value) {
+        this.orGateEnable = new OrGate(0, 0)
+        this.orGateEnable.output1.connect(this.latch.clockInp)
+        this.enableInput = this.orGateEnable.inp[0]
+
+        this.resetMux = new Multiplexer(
+            0,
+            0,
+            undefined,
+            undefined,
+            this.bitWidth
+        )
+        // Delay the data, or it can change before the latch closes.
+        this.dataBuffer = new Buffer(
+            0,
+            0,
+            undefined,
+            undefined,
+            this.bitWidth
+        )
+        this.resetMux.output1.connect(this.dataBuffer.inp1)
+        this.dataBuffer.output1.connect(this.latch.dInp)
+        this.dInput = this.resetMux.inp[0]
+
+        this.arst_value_constant = new ConstantVal(
+            0,
+            0,
+            undefined,
+            undefined,
+            this.bitWidth,
+            value
+        )
+        this.arst_value_constant.output1.connect(this.resetMux.inp[1])
+
+        this.arstInput = this.resetMux.controlSignalInput
+        this.orGateEnable.inp[1].connect(this.arstInput)
+        if (polarity == false) {
+            this.notGateArst = new NotGate(0, 0)
+            this.notGateArst.output1.connect(this.arstInput)
+            this.arstInput = this.notGateArst.inp1
+        }
     }
 
     getPort(portName) {
