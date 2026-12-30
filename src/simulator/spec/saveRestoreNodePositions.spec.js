@@ -10,6 +10,8 @@ import { setup } from '../src/setup';
 import Scope, { newCircuit } from '../src/circuit';
 import load, { loadScope } from '../src/data/load';
 import { generateSaveData } from '../src/data/save';
+import { copy, paste } from '../src/events';
+import { update } from '../src/engine';
 import { simulationArea } from '../src/simulationArea';
 import Node from '../src/node';
 import AndGate from '../src/modules/AndGate';
@@ -145,6 +147,44 @@ describe('Save and restore node positions', () => {
             expect(loadedInp.output1.connections).toContain(loadedGate.nodeList[0]);
         } finally {
             globalScope = originalScope;
+        }
+    });
+
+    test('zero-offset paste connects pasted gate pin to an existing target pin', () => {
+        const originalMouseX = simulationArea.mouseX;
+        const originalMouseY = simulationArea.mouseY;
+        const originalMouseDown = simulationArea.mouseDown;
+        try {
+            const target = new Input(240, 90);
+            target.newElement = false;
+            target.nodeList.forEach((n) => n.update());
+
+            const gate = new AndGate(260, 100);
+            gate.newElement = false;
+
+            const copied = copy([gate]);
+            expect(copied).toBeDefined();
+
+            // Move the source away so the existing target is the only pin at (250, 90)
+            globalScope.AndGate[0].x = 400;
+
+            simulationArea.mouseDown = false;
+            simulationArea.mouseX = 260;
+            simulationArea.mouseY = 100;
+            paste(copied);
+            update(globalScope, true);
+
+            const pastedGate = globalScope.AndGate[1];
+            const currentTarget = globalScope.Input[0];
+            expect(pastedGate).toBeDefined();
+            expect(pastedGate.x).toBe(260);
+            expect(pastedGate.y).toBe(100);
+            expect(pastedGate.nodeList[0].connections).toContain(currentTarget.output1);
+            expect(currentTarget.output1.connections).toContain(pastedGate.nodeList[0]);
+        } finally {
+            simulationArea.mouseX = originalMouseX;
+            simulationArea.mouseY = originalMouseY;
+            simulationArea.mouseDown = originalMouseDown;
         }
     });
 });
