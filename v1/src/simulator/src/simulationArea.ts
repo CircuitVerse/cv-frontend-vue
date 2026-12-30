@@ -61,6 +61,9 @@ const simulationArea: SimulationArea = {
     if (!Number.isFinite(time) || time < 50 || time > 2147483647) {
       return;
     }
+    if (time === simulationArea.timePeriod && simulationArea.ClockInterval != null) {
+      return;
+    }
     if (simulationArea.ClockInterval != null) {
       clearInterval(simulationArea.ClockInterval);
     }

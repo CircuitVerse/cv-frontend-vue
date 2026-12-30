@@ -70,4 +70,10 @@ describe('changeClockTime', () => {
 
         window.removeEventListener('clockPeriodChanged', listener)
     })
+    it('does not restart the timer for the same period', () => {
+        simulationArea.changeClockTime(800)
+
+        expect(clearSpy).not.toHaveBeenCalled()
+        expect(setSpy).not.toHaveBeenCalled()
+    })
 })
