@@ -55,4 +55,17 @@ describe('changeClockTime', () => {
         expect(clearSpy).toHaveBeenCalledWith(interval)
         expect(setSpy).toHaveBeenCalledWith(expect.any(Function), expected)
     })
+
+    it('notifies the UI only when the period changes', () => {
+        const listener = vi.fn()
+        window.addEventListener('clockPeriodChanged', listener)
+
+        simulationArea.changeClockTime(800)
+        expect(listener).not.toHaveBeenCalled()
+
+        simulationArea.changeClockTime(1300)
+        expect(listener).toHaveBeenCalledTimes(1)
+
+        window.removeEventListener('clockPeriodChanged', listener)
+    })
 })
