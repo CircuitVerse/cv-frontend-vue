@@ -292,6 +292,46 @@ endmodule`;
         }
     }, 60000);
 
+    // Newer Yosys versions infer $adlatch themselves, the pinned one needs it written out.
+    test.each([
+        ['active-high', 1, 0],
+        ['active-low', 0, 1],
+    ])('simulates a compiled latch with an %s enable and reset', async (_, on, off) => {
+        const code = `module reset_latch(input en, rst, input [3:0] d, output [3:0] q);
+    \\$adlatch #(.WIDTH(4), .EN_POLARITY(1'b${on}), .ARST_POLARITY(1'b${on}), .ARST_VALUE(4'd9))
+        latch (.EN(en), .ARST(rst), .D(d), .Q(q));
+endmodule`;
+        const result = await runYosys(
+            ['-p', 'read_verilog -icells input.v; hierarchy -auto-top; proc; opt; write_json output.json'],
+            { 'input.v': code },
+            { stdout: () => {}, stderr: () => {} },
+        );
+        const circuit = yosys2digitaljs(JSON.parse(result['output.json']));
+        const previousScope = global.globalScope;
+        const scope = new Scope('CompiledResetLatch');
+        scopeList[scope.id] = scope;
+        global.globalScope = scope;
+
+        try {
+            YosysJSON2CV(circuit, scope, 'reset_latch', {}, true);
+            const [en, rst, d] = ['en', 'rst', 'd'].map((label) => scope.Input.find((input) => input.label === label));
+            const steps = [
+                [on, off, 5, 5], [off, off, 3, 5], [off, on, 3, 9],
+                [off, off, 3, 9], [on, off, 3, 3], [on, on, 3, 9], [on, off, 3, 3],
+            ];
+            steps.forEach(([enable, reset, data, expected], index) => {
+                en.state = enable;
+                rst.state = reset;
+                d.state = data;
+                play(scope, index === 0);
+                expect(scope.Output[0].inp1.value, `step ${index}`).toBe(expected);
+            });
+        } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+        }
+    }, 60000);
+
     test('simulates compiled 32-bit multiplication without losing product bits', async () => {
         const code = `module multiplier(input [31:0] a, b, output [31:0] product);
     assign product = a * b;
