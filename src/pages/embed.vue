@@ -236,7 +236,7 @@ function syncTimePeriod() {
 }
 
 function onTimePeriodChange(event: Event) {
-    let val = Number((event.target as HTMLInputElement).value)
+    const val = Number((event.target as HTMLInputElement).value)
     scheduleUpdate()
     updateCanvasSet(true)
     wireToBeCheckedSet(1)
@@ -246,7 +246,6 @@ function onTimePeriodChange(event: Event) {
     ) {
         prevPropertyObjSet('changeClockTime') || prevPropertyObjGet()
     } else {
-        if (val < 50) val = 50
         // don't restart the timer if nothing changes
         if (Number(val) !== simulationArea.timePeriod) {
             changeClockTime(val)
