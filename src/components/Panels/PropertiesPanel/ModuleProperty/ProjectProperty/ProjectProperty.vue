@@ -34,6 +34,7 @@
         :property-value="clockTime"
         property-value-type="number"
         value-min="50"
+        value-max="2147483647"
         step-size="10"
         property-input-name="changeClockTime"
         property-input-id="clockTime"
