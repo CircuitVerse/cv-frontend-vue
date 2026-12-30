@@ -1,6 +1,9 @@
+import { ref } from "vue";
 import { EventQueue } from "./eventQueue";
 import { SimulationArea } from "./interface/simulationArea";
 import { clockTick } from "./utils";
+
+export const clockTime = ref(500);
 
 const simulationArea: SimulationArea = {
   canvas: document.getElementById("simulationArea") as HTMLCanvasElement,
@@ -60,6 +63,7 @@ const simulationArea: SimulationArea = {
     }
     const changed = time !== simulationArea.timePeriod;
     simulationArea.timePeriod = time;
+    clockTime.value = time;
     simulationArea.ClockInterval = setInterval(clockTick, time);
     // let the UI show the new period
     if (changed) {

@@ -93,8 +93,10 @@ function decreaseValue() {
 }
 
 function onNativeChange(event: Event) {
-  const raw = parseInt((event.target as HTMLInputElement).value, 10)
-  if (!isNaN(raw)) commitValue(clamp(raw))
+  const input = event.target as HTMLInputElement
+  const raw = parseInt(input.value, 10)
+  if (isNaN(raw)) input.value = String(localValue.value)
+  else commitValue(clamp(raw))
 }
 </script>
 
