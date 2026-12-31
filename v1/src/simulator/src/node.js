@@ -176,6 +176,9 @@ export default class Node {
             this.bitWidth = bitWidth
         }
         this.label = label
+        // Verilog export assigns this label when it prepares the circuit.
+        /** @type {string | undefined} */
+        this.verilogLabel
         this.prevx = undefined
         this.prevy = undefined
         this.leftx = x
@@ -212,6 +215,7 @@ export default class Node {
 
         this.parent.scope.allNodes.push(this)
 
+        /** @type {import('./eventQueue').QueueObject['queueProperties']} */
         this.queueProperties = {
             inQueue: false,
             time: undefined,
