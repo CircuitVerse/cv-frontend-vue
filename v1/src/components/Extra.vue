@@ -35,10 +35,38 @@
 
     <!-- --------------------------------------------------------------------------------------------- -->
     <!-- Message Display -->
-    <div id="MessageDiv">
-        <div v-for="mes in useState().successMessages" class='alert alert-success' role='alert'> {{ mes }}</div>
-        <div v-for="error in useState().errorMessages" class='alert alert-danger' role='alert'> {{ error }}</div>
+    
+<div id="MessageDiv">
+    <!-- Success messages -->
+    <div
+        v-for="(mes, index) in SimulatorState.successMessages"
+        :key="'success-' + index"
+        class="alert alert-success"
+        role="alert"
+    >
+        {{ mes }}
     </div>
+
+    <!-- Error messages with dismiss button -->
+    <div
+        v-for="(error, index) in SimulatorState.errorMessages"
+        :key="'error-' + index"
+        class="alert alert-danger d-flex justify-space-between align-center"
+        role="alert"
+    >
+        <span>{{ error }}</span>
+
+        <button
+            type="button"
+            class="dismiss-error"
+            aria-label="Dismiss error"
+            @click="actions.dismissError(index)"
+        >
+            &times;
+        </button>
+    </div>
+</div>
+
     <!-- --------------------------------------------------------------------------------------------- -->
 
     <!-- --------------------------------------------------------------------------------------------- -->
@@ -238,9 +266,12 @@ import { simulationArea } from '#/simulator/src/simulationArea'
 import { paste } from '#/simulator/src/events'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { useState } from '#/store/SimulatorStore/state'
+import { useActions } from '#/store/SimulatorStore/actions'
 import { reactive, ref, watch } from 'vue'
 
 const simulatorMobileStore = useSimulatorMobileStore()
+const SimulatorState = useState()
+const actions = useActions()
 const selectMultiple = ref(false)
 const propertiesPanelPos = reactive({
     up: 22,
@@ -314,5 +345,15 @@ const propertiesBtnClick = () => {
     padding: 1rem;
     height: 4rem;
     width: 4rem;
+}
+.dismiss-error {
+    background: transparent;
+    border: none;
+    color: inherit;
+    font-size: 22px;
+    font-weight: bold;
+    cursor: pointer;
+    margin-left: 12px;
+    line-height: 1;
 }
 </style>
