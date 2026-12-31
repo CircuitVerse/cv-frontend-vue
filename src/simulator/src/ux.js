@@ -194,9 +194,12 @@ export function objectPropertyAttributeUpdate() {
     if (this.type === 'number') {
         value = parseFloat(value)
     }
-    if (simulationArea.lastSelected && simulationArea.lastSelected[this.name]) {
-        simulationArea.lastSelected[this.name](value)
-    } else {
+if (simulationArea.lastSelected && simulationArea.lastSelected[this.name]) {
+    simulationArea.lastSelected[this.name](value)
+    if (simulationArea.lastSelected.labelDirection) {
+        $('#labelDirectionValue').val(simulationArea.lastSelected.labelDirection)
+    }
+} else {
         circuitProperty[this.name](value)
     }
 }
