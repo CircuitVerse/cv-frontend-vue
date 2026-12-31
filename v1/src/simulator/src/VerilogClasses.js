@@ -599,7 +599,7 @@ class verilogXnorGate extends verilogBinaryGate {
 }
 
 class verilogMathGate extends verilogBinaryGate {
-    constructor(deviceJSON, includeOutBitWidth) {
+    constructor(deviceJSON, includeOutBitWidth, isComparison = false) {
         super(deviceJSON)
 
         this.bitWidth = Math.max(
@@ -614,6 +614,12 @@ class verilogMathGate extends verilogBinaryGate {
         if (!Number.isInteger(deviceJSON['bits'])) {
             this.in1BitWidth = deviceJSON['bits']['in1']
             this.in2BitWidth = deviceJSON['bits']['in2']
+        }
+
+        const signed = deviceJSON['signed']
+        if (isComparison && signed?.in1 && signed?.in2) {
+            this.connectSignedOperands()
+            return
         }
 
         this.input = []
@@ -690,6 +696,38 @@ class verilogMathGate extends verilogBinaryGate {
         }
 
         this.input = [this.in1Splitter.outputs[0], this.in2Splitter.outputs[0]]
+    }
+
+    connectSignedOperands() {
+        const makeSplitter = (bitWidth, split) =>
+            new Splitter(0, 0, undefined, undefined, bitWidth, split)
+
+        const separate = (width) =>
+            makeSplitter(width, width > 1 ? [width - 1, 1] : [1])
+        this.in1Sign = separate(this.in1BitWidth)
+        this.in2Sign = separate(this.in2BitWidth)
+        const sign1 = this.in1Sign.outputs.at(-1)
+        const sign2 = this.in2Sign.outputs.at(-1)
+
+        const rebuild = (source, width, ownSign, otherSign) => {
+            const lowBits = width > 1 ? [width - 1] : []
+            const extension = Array(this.bitWidth - width).fill(1)
+            const operand = makeSplitter(this.bitWidth, [
+                ...lowBits,
+                ...extension,
+                1,
+            ])
+            if (width > 1) source.outputs[0].connect(operand.outputs[0])
+            extension.forEach((_, i) =>
+                ownSign.connect(operand.outputs[lowBits.length + i])
+            )
+            otherSign.connect(operand.outputs.at(-1))
+            return operand
+        }
+        this.in1Splitter = rebuild(this.in1Sign, this.in1BitWidth, sign1, sign2)
+        this.in2Splitter = rebuild(this.in2Sign, this.in2BitWidth, sign2, sign1)
+
+        this.input = [this.in1Sign.inp1, this.in2Sign.inp1]
     }
 }
 
@@ -774,7 +812,7 @@ class verilogNeGate extends verilogMathGate {
 
 class verilogLtGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON, false)
+        super(deviceJSON, false, true)
         this.constant7 = new ConstantVal(0, 0, undefined, undefined, 3, '111')
         this.alu = new ALU(0, 0, undefined, undefined, this.bitWidth)
         this.splitter = new Splitter(
@@ -798,7 +836,7 @@ class verilogLtGate extends verilogMathGate {
 
 class verilogGtGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON, false)
+        super(deviceJSON, false, true)
         this.constant7 = new ConstantVal(0, 0, undefined, undefined, 3, '111')
         this.alu = new ALU(0, 0, undefined, undefined, this.bitWidth)
         this.splitter = new Splitter(
@@ -810,8 +848,9 @@ class verilogGtGate extends verilogMathGate {
             [1]
         )
 
-        this.in1Splitter.inp1.connect(this.alu.inp1)
-        this.in2Splitter.inp1.connect(this.alu.inp2)
+        // ALU mode 7 compares inp1 < inp2, so A > B is B < A.
+        this.in1Splitter.inp1.connect(this.alu.inp2)
+        this.in2Splitter.inp1.connect(this.alu.inp1)
 
         this.constant7.output1.connect(this.alu.controlSignalInput)
         this.alu.output.connect(this.splitter.inp1)
@@ -822,7 +861,7 @@ class verilogGtGate extends verilogMathGate {
 
 class verilogGeGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON, false)
+        super(deviceJSON, false, true)
         this.constant7 = new ConstantVal(0, 0, undefined, undefined, 3, '111')
         this.alu = new ALU(0, 0, undefined, undefined, this.bitWidth)
         this.splitter = new Splitter(
@@ -848,7 +887,7 @@ class verilogGeGate extends verilogMathGate {
 
 class verilogLeGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON, false)
+        super(deviceJSON, false, true)
         this.constant7 = new ConstantVal(0, 0, undefined, undefined, 3, '111')
         this.alu = new ALU(0, 0, undefined, undefined, this.bitWidth)
         this.splitter = new Splitter(
@@ -861,8 +900,9 @@ class verilogLeGate extends verilogMathGate {
         )
         this.notGate = new NotGate(0, 0)
 
-        this.in1Splitter.inp1.connect(this.alu.inp1)
-        this.in2Splitter.inp1.connect(this.alu.inp2)
+        // ALU mode 7 compares inp1 < inp2, so A <= B is !(B < A).
+        this.in1Splitter.inp1.connect(this.alu.inp2)
+        this.in2Splitter.inp1.connect(this.alu.inp1)
 
         this.constant7.output1.connect(this.alu.controlSignalInput)
         this.alu.output.connect(this.splitter.inp1)
