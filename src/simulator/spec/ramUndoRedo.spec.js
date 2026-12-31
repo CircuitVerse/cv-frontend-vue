@@ -1623,4 +1623,98 @@ describe('RAM undo/redo preservation', () => {
         expect(restored.data[0]).toBe(33);
         expect(getRamRuntimeId(restored)).toBe(ramId);
     });
+
+    test('clearing circuit backups keeps RAM backup IDs aligned after redo and undo', () => {
+        const ramA = new RAM(100, 100, globalScope, 'RIGHT', 8, 4);
+        const ramB = new RAM(200, 100, globalScope, 'RIGHT', 8, 4);
+        ramA.data[0] = 11;
+        ramB.data[0] = 22;
+        scheduleBackup(globalScope);
+
+        ramA.delete();
+        scheduleBackup(globalScope);
+        expect(globalScope.RAM.length).toBe(1);
+        expect(globalScope.RAM[0].data[0]).toBe(22);
+
+        undo(globalScope);
+        expect(globalScope.RAM.length).toBe(2);
+        expect(globalScope.RAM[0].data[0]).toBe(11);
+        expect(globalScope.RAM[1].data[0]).toBe(22);
+
+        // Layout change clears backups before redo.
+        globalScope.backups = [];
+        redo(globalScope);
+        expect(globalScope.RAM.length).toBe(1);
+        expect(globalScope.RAM[0].data[0]).toBe(22);
+
+        new AndGate(300, 100, globalScope, 'RIGHT', 2, 1);
+        scheduleBackup(globalScope);
+        undo(globalScope);
+        expect(globalScope.AndGate.length).toBe(0);
+        expect(globalScope.RAM.length).toBe(1);
+        expect(globalScope.RAM[0].data[0]).toBe(22);
+    });
+
+    test('redo without clearing backups keeps RAM backup IDs aligned (control)', () => {
+        const ramA = new RAM(100, 100, globalScope, 'RIGHT', 8, 4);
+        const ramB = new RAM(200, 100, globalScope, 'RIGHT', 8, 4);
+        ramA.data[0] = 11;
+        ramB.data[0] = 22;
+        scheduleBackup(globalScope);
+
+        ramA.delete();
+        scheduleBackup(globalScope);
+
+        undo(globalScope);
+        expect(globalScope.RAM.length).toBe(2);
+
+        redo(globalScope);
+        expect(globalScope.RAM.length).toBe(1);
+        expect(globalScope.RAM[0].data[0]).toBe(22);
+
+        new AndGate(300, 100, globalScope, 'RIGHT', 2, 1);
+        scheduleBackup(globalScope);
+        undo(globalScope);
+        expect(globalScope.AndGate.length).toBe(0);
+        expect(globalScope.RAM.length).toBe(1);
+        expect(globalScope.RAM[0].data[0]).toBe(22);
+    });
+
+    test('dropped backup IDs do not break RAM B across layout clear and two new backups', () => {
+        const ramA = new RAM(100, 100, globalScope, 'RIGHT', 8, 4);
+        const ramB = new RAM(200, 100, globalScope, 'RIGHT', 8, 4);
+        ramA.data[0] = 11;
+        ramB.data[0] = 22;
+        scheduleBackup(globalScope);
+
+        ramA.delete();
+        scheduleBackup(globalScope);
+
+        undo(globalScope);
+        expect(globalScope.RAM.length).toBe(2);
+        expect(globalScope.RAM[0].data[0]).toBe(11);
+        expect(globalScope.RAM[1].data[0]).toBe(22);
+
+        // Layout change clears parent backups before redo.
+        globalScope.backups = [];
+        redo(globalScope);
+        expect(globalScope.RAM.length).toBe(1);
+        expect(globalScope.RAM[0].data[0]).toBe(22);
+
+        new AndGate(300, 100, globalScope, 'RIGHT', 2, 1);
+        scheduleBackup(globalScope);
+        expect(globalScope.RAM[0].data[0]).toBe(22);
+
+        new AndGate(400, 100, globalScope, 'RIGHT', 2, 1);
+        scheduleBackup(globalScope);
+        expect(globalScope.RAM[0].data[0]).toBe(22);
+
+        undo(globalScope);
+        expect(globalScope.AndGate.length).toBe(1);
+        expect(globalScope.RAM[0].data[0]).toBe(22);
+
+        undo(globalScope);
+        expect(globalScope.AndGate.length).toBe(0);
+        expect(globalScope.RAM[0].data[0]).toBe(22);
+    });
 });

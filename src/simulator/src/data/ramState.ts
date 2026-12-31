@@ -349,6 +349,17 @@ export function snapshotDeletedSubCircuit(
   }
 }
 
+function alignBackupIds(state: RamScopeHistory, targetLength: number): RamIds[] {
+  const dropped: RamIds[] = [];
+  if (state.backupIds.length > targetLength) {
+    dropped.push(...state.backupIds.splice(0, state.backupIds.length - targetLength));
+  }
+  while (state.backupIds.length < targetLength) {
+    state.backupIds.push({ rams: [], subs: [] });
+  }
+  return dropped;
+}
+
 /**
  * Records RAM runtime IDs aligned with `scope.backups` when a backup is scheduled.
  */
@@ -356,13 +367,11 @@ export function recordRamBackup(scope: Scope, pushedNewBackup: boolean): void {
   const state = getOrCreateScopeHistory(scope);
   const ids = snapshotIds(scope, state.snapshots);
   if (pushedNewBackup) {
-    const targetLen = scope.backups.length - 1;
-    while (state.backupIds.length < targetLen) {
-      state.backupIds.push({ rams: [], subs: [] });
-    }
-    if (state.backupIds.length > targetLen) {
-      state.backupIds.length = targetLen;
-    }
+    const targetLen = Math.max(0, scope.backups.length - 1);
+    const droppedBackupEntries = alignBackupIds(state, targetLen);
+    // Keep snapshots of dropped entries so rebuilds can still restore RAMs
+    // that no longer exist in the scope.
+    const droppedIds = new Set<number>(droppedBackupEntries.flatMap(flattenIds));
     state.backupIds.push(ids);
     state.historyIds = [];
     collectSubInstanceStates(scope, state.subInstanceStates, state.snapshots);
@@ -376,7 +385,10 @@ export function recordRamBackup(scope: Scope, pushedNewBackup: boolean): void {
         state.subInstanceStates.delete(id);
       }
     }
-    const activeIds = new Set<number>(state.backupIds.flatMap(flattenIds));
+    const activeIds = new Set<number>([
+      ...state.backupIds.flatMap(flattenIds),
+      ...droppedIds,
+    ]);
     for (const detached of state.subInstanceStates.values()) {
       collectDetachedRamIds(detached, activeIds);
     }
@@ -553,6 +565,7 @@ export function restoreRamStateOnRedo(originalScope: Scope, rebuiltScope: Scope)
 
   const popped = state.historyIds.pop();
   if (popped !== undefined) {
+    alignBackupIds(state, originalScope.backups.length);
     state.backupIds.push(popped);
   }
   scopeRamHistory.set(rebuiltScope, state);
