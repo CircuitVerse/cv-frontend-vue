@@ -39,6 +39,14 @@ import { toRefs } from 'vue';
 
 var editor;
 var verilogMode = false;
+var synthesisInProgress = false;
+const SERVER_SYNTHESIS_TIMEOUT_MS = 30000;
+
+function showServerSynthesisTimeout() {
+    const message = 'Verilog synthesis timed out after 30 seconds. Please try again.';
+    showError(message);
+    setVerilogOutput(message, 'error');
+}
 
 export async function createVerilogCircuit() {
     const returned = await createNewCircuitScope(
@@ -61,6 +69,7 @@ export async function createVerilogCircuit() {
 }
 
 export function saveVerilogCode() {
+    if (synthesisInProgress) return;
     var code = editor.getValue();
     globalScope.verilogMetadata.code = code;
     generateVerilogCircuit(code);
@@ -245,16 +254,21 @@ export default function generateVerilogCircuit(
     verilogCode,
     scope = globalScope
 ) {
+    if (synthesisInProgress) return;
+    synthesisInProgress = true;
     clearVerilogOutput();
     setVerilogOutput('Compiling Verilog code...', 'info');
     
     var params = { code: verilogCode };
-    fetch('/api/v1/simulator/verilogcv', {
+    const abortController = new AbortController();
+    const timeout = setTimeout(() => abortController.abort(), SERVER_SYNTHESIS_TIMEOUT_MS);
+    return fetch('/api/v1/simulator/verilogcv', {
         method: 'POST',
         headers: {
             'Content-Type': 'application/json',
         },
         body: JSON.stringify(params),
+        signal: abortController.signal,
     })
         .then((response) => {
             if (!response.ok) {
@@ -263,6 +277,7 @@ export default function generateVerilogCircuit(
             return response.json();
         })
         .then((circuitData) => {
+            abortController.signal.throwIfAborted();
             scope.initialize();
             for (var id in scope.verilogMetadata.subCircuitScopeIds)
                 delete scopeList[id];
@@ -281,15 +296,34 @@ export default function generateVerilogCircuit(
             setVerilogOutput('Verilog Circuit Successfully Created', 'success');
         })
         .catch((error) => {
-            if (error.status == 500) {
+            if (abortController.signal.aborted) {
+                showServerSynthesisTimeout();
+            } else if (error.status == 500) {
                 showError('Could not connect to Yosys');
                 setVerilogOutput('Could not connect to Yosys server', 'error');
-            } else {
+            } else if (error instanceof Response) {
                 showError('There is some issue with the code');
-                error.json().then((errorMessage) => {
-                    setVerilogOutput(errorMessage.message, 'error');
-                });
+                return error.json()
+                    .then((errorMessage) => {
+                        abortController.signal.throwIfAborted();
+                        setVerilogOutput(errorMessage.message, 'error');
+                    })
+                    .catch(() => {
+                        if (abortController.signal.aborted) {
+                            showServerSynthesisTimeout();
+                        } else {
+                            setVerilogOutput('Server returned a non-JSON error response', 'error');
+                        }
+                    });
+            } else {
+                const message = error.message || 'Could not reach the synthesis server';
+                showError(message);
+                setVerilogOutput(message, 'error');
             }
+        })
+        .finally(() => {
+            clearTimeout(timeout);
+            synthesisInProgress = false;
         });
 }
 
