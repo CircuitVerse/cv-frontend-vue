@@ -143,7 +143,7 @@ const plotArea = {
 
             const path = await join(downloadsDirectory, `waveform-${random}.png`);
 
-            await writeFile({ path, contents: new Uint8Array(arrayBuffer) });
+            await writeFile(path, new Uint8Array(arrayBuffer));
         } catch (error) {
             console.error('Error during download:', error);
         }
