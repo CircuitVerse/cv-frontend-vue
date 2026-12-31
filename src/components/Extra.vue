@@ -109,6 +109,10 @@
                         simulationArea.touch = true;
                         panStop(e)
                     }"
+                    @touchcancel="(e) => {
+                        simulationArea.touch = true;
+                        panStop(e)
+                    }"
                     @touchmove="(e) => {
                         simulationArea.touch = true;
                         panMove(e)
@@ -268,11 +272,12 @@ import TimingDiagramMobile from './Panels/TimingDiagramPanel/TimingDiagramMobile
 import ElementsPanelMobile from './Panels/ElementsPanel/ElementsPanelMobile.vue'
 import PropertiesPanelMobile from './Panels/PropertiesPanel/PropertiesPanelMobile.vue'
 import { simulationArea } from '#/simulator/src/simulationArea'
+import { scheduleUpdate, updateCanvasSet } from '#/simulator/src/engine'
 import { paste } from '#/simulator/src/events'
-import  { panStart, panMove, panStop } from '#/simulator/src/listeners'
+import  { panStart, panMove, panStop, onCanvasMouseUp } from '#/simulator/src/listeners'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { useState } from '#/store/SimulatorStore/state'
-import { reactive, ref, watch } from 'vue'
+import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 
 const simulatorMobileStore = useSimulatorMobileStore()
 const selectMultiple = ref(false)
@@ -305,6 +310,31 @@ const pasteBtnClick = () => {
 const propertiesBtnClick = () => {
     simulatorMobileStore.showPropertiesPanel = !simulatorMobileStore.showPropertiesPanel
 }
+
+const onWindowMouseUp = (e: MouseEvent) => {
+    if (!simulationArea.mouseDown || simulationArea.touch || e.buttons !== 0) return
+    simulationArea.touch = false
+    panStop(e)
+    onCanvasMouseUp()
+    updateCanvasSet(true)
+    scheduleUpdate(1)
+}
+
+const onWindowTouchEnd = (e: TouchEvent) => {
+    if (!simulationArea.mouseDown || !simulationArea.touch || e.touches.length > 0) return
+    simulationArea.touch = true
+    panStop(e)
+}
+
+onMounted(() => {
+    window.addEventListener('mouseup', onWindowMouseUp)
+    window.addEventListener('touchend', onWindowTouchEnd)
+})
+
+onUnmounted(() => {
+    window.removeEventListener('mouseup', onWindowMouseUp)
+    window.removeEventListener('touchend', onWindowTouchEnd)
+})
 </script>
 
 <style scoped>

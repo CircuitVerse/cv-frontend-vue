@@ -229,6 +229,10 @@ export function panStart(e) {
  */
 
 export function panMove(e) {
+    if (simulationArea.mouseDown && !simulationArea.touch && e instanceof MouseEvent && e.buttons === 0) {
+        panStop(e);
+        onCanvasMouseUp();
+    }
     // If only one  it touched
     // pan left or right
     if (!simulationArea.touch || e.touches.length === 1) {
@@ -311,13 +315,52 @@ export function panStop(e) {
     }
 
     if (simulationArea.touch) {
-        const { isCopy } = toRefs(simulatorMobileStore)
-        // small hack so Current circuit element should not spwan above last circuit element
-        if (!isCopy.value) {
-            findDimensions(globalScope);
-            simulationArea.mouseX = 100 + simulationArea.maxWidth || 0;
-            simulationArea.mouseY = simulationArea.minHeight || 0;
-            getTap(e);
+        if (e?.type === 'touchcancel') {
+            lastTap = 0;
+        } else {
+            const { isCopy } = toRefs(simulatorMobileStore)
+            // small hack so Current circuit element should not spwan above last circuit element
+            if (!isCopy.value) {
+                findDimensions(globalScope);
+                simulationArea.mouseX = 100 + simulationArea.maxWidth || 0;
+                simulationArea.mouseY = simulationArea.minHeight || 0;
+                getTap(e);
+            }
+        }
+    }
+}
+
+export function onCanvasMouseUp() {
+    if (simulationArea.lastSelected) {
+        simulationArea.lastSelected.newElement = false
+    }
+    // handling restricted circuit elements
+    if (
+        simulationArea.lastSelected &&
+        restrictedElements.includes(
+            simulationArea.lastSelected.objectType
+        ) &&
+        !globalScope.restrictedCircuitElementsUsed.includes(
+            simulationArea.lastSelected.objectType
+        )
+    ) {
+        globalScope.restrictedCircuitElementsUsed.push(
+            simulationArea.lastSelected.objectType
+        )
+        updateRestrictedElementsList()
+    }
+
+    // deselect multible elements with click
+    if (
+        !simulationArea.shiftDown &&
+        simulationArea.multipleObjectSelections.length > 0
+    ) {
+        if (
+            !simulationArea.multipleObjectSelections.includes(
+                simulationArea.lastSelected
+            )
+        ) {
+            simulationArea.multipleObjectSelections = []
         }
     }
 }
@@ -336,39 +379,8 @@ export default function startListeners() {
 
     document
         .getElementById('simulationArea')
-        .addEventListener('mouseup', (e) => {
-            if (simulationArea.lastSelected) {
-                simulationArea.lastSelected.newElement = false
-            }
-            // handling restricted circuit elements
-            if (
-                simulationArea.lastSelected &&
-                restrictedElements.includes(
-                    simulationArea.lastSelected.objectType
-                ) &&
-                !globalScope.restrictedCircuitElementsUsed.includes(
-                    simulationArea.lastSelected.objectType
-                )
-            ) {
-                globalScope.restrictedCircuitElementsUsed.push(
-                    simulationArea.lastSelected.objectType
-                )
-                updateRestrictedElementsList()
-            }
-
-            // deselect multible elements with click
-            if (
-                !simulationArea.shiftDown &&
-                simulationArea.multipleObjectSelections.length > 0
-            ) {
-                if (
-                    !simulationArea.multipleObjectSelections.includes(
-                        simulationArea.lastSelected
-                    )
-                ) {
-                    simulationArea.multipleObjectSelections = []
-                }
-            }
+        .addEventListener('mouseup', () => {
+            onCanvasMouseUp()
         })
 
     window.addEventListener('keyup', (e) => {
