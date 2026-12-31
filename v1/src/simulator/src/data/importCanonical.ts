@@ -1,5 +1,5 @@
 import modules from "../modules";
-import { newCircuit, resetScopeList, switchCircuit } from "../circuit";
+import { newCircuit, resetScopeList, scopeList, switchCircuit } from "../circuit";
 import type Scope from "../circuit";
 import { SimulatorStore } from "#/store/SimulatorStore/SimulatorStore";
 import { changeClockEnable } from "../sequential";
@@ -10,6 +10,7 @@ import {
   STATEFUL_DEFAULT_STATE,
 } from "./canonical";
 import type {
+  CanonicalProject,
   CanonicalScope,
   CanonicalAnnotation,
   CanonicalLayout,
@@ -28,6 +29,8 @@ import plotArea from "../plotArea";
 import { simulationArea } from "../simulationArea";
 import { useProjectStore } from "#/store/projectStore";
 import { validateCanonicalJson } from "./validate";
+import { TestbenchData, emptyTestbenchData, syncTestbenchWithScope } from "../testbench";
+import { useTestBenchStore } from "#/store/testBenchStore";
 
 /** Constructor shared by component classes registered in modules.js. */
 type ComponentConstructor = new (
@@ -41,6 +44,14 @@ export type ImportResult = {
   success: boolean;
   imported: number;
   errors: string[];
+  /** Set when the import failed before the open project was replaced. */
+  untouched?: boolean;
+};
+
+/** Snapshot of the open project, used to put it back after a failed import. */
+export type ProjectBackup = {
+  project: CanonicalProject;
+  testbenches: Map<string, Scope["testbenchData"]>;
 };
 
 function errorMessage(error: unknown): string {
@@ -380,6 +391,11 @@ function restoreScopeMetadata(
     ...circuitData.verilogMetadata,
     subCircuitScopeIds: [...circuitData.verilogMetadata.subCircuitScopeIds],
   };
+
+  if (circuitData.testbenchData) {
+    const { testData, currentGroup, currentCase } = circuitData.testbenchData;
+    scope.testbenchData = new TestbenchData(structuredClone(testData), currentGroup, currentCase);
+  }
 }
 
 /** Re-exports the imported scope and compares its canonical hash to the original */
@@ -489,9 +505,15 @@ function computeImportOrder(circuits: Record<string, CanonicalScope>): number[] 
 export async function importCanonical(project: unknown): Promise<ImportResult> {
   const results: ImportResult = { success: false, imported: 0, errors: [] };
 
-  const validation = validateCanonicalJson(project);
+  let validation: ReturnType<typeof validateCanonicalJson>;
+  try {
+    validation = validateCanonicalJson(project);
+  } catch (err) {
+    validation = { valid: false, errors: [errorMessage(err)] };
+  }
   if (!validation.valid) {
     results.errors.push(...validation.errors);
+    results.untouched = true;
     return results;
   }
 
@@ -502,6 +524,7 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
     topologicalOrder = computeImportOrder(json.circuits);
   } catch (err) {
     results.errors.push(errorMessage(err));
+    results.untouched = true;
     return results;
   }
 
@@ -577,7 +600,14 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
     simulationArea.changeClockTime(json.projectMetadata.timePeriod);
     changeClockEnable(json.projectMetadata.clockEnabled);
 
-    switchCircuit(hostCircuitId);
+    try {
+      switchCircuit(hostCircuitId);
+      if (!embed) syncTestbenchWithScope(globalScope);
+    } catch (err) {
+      results.errors.push(`Could not open the imported project: ${errorMessage(err)}`);
+      results.success = false;
+      return results;
+    }
     updateSimulationSet(true);
     updateCanvasSet(true);
     gridUpdateSet(true);
@@ -586,6 +616,57 @@ export async function importCanonical(project: unknown): Promise<ImportResult> {
   }
 
   return results;
+}
+
+/**
+ * Test benches are kept as the live objects rather than exported, because an older saved test can
+ * fail the canonical schema and would otherwise be lost on restore.
+ */
+export async function backupProject(): Promise<ProjectBackup> {
+  const scopes = Object.values(scopeList);
+  return {
+    project: await canonicaliseProject(scopes, { includeTestbenches: false }),
+    testbenches: new Map(scopes.map((scope) => [String(scope.id), scope.testbenchData])),
+  };
+}
+
+/** Imports a project and puts the backup back if the import fails after replacing the open project. */
+export async function importWithRollback(
+  project: unknown,
+  backup: ProjectBackup,
+): Promise<ImportResult & { restoreFailed?: boolean }> {
+  let result: ImportResult;
+  try {
+    result = await importCanonical(project);
+  } catch (err) {
+    // importCanonical only throws once it has started replacing the open project.
+    result = { success: false, imported: 0, errors: [errorMessage(err)] };
+  }
+  if (result.success || result.untouched) return result;
+
+  try {
+    const restored = await importCanonical(backup.project);
+    if (!restored.success) return { ...result, restoreFailed: true };
+  } catch {
+    return { ...result, restoreFailed: true };
+  }
+
+  for (const scope of Object.values(scopeList)) {
+    scope.testbenchData = backup.testbenches.get(String(scope.id));
+  }
+  if (embed) return result;
+  try {
+    syncTestbenchWithScope(globalScope);
+  } catch (err) {
+    const testBenchStore = useTestBenchStore();
+    testBenchStore.testbenchData = emptyTestbenchData();
+    testBenchStore.showTestbenchUI = false;
+    return {
+      ...result,
+      errors: [...result.errors, `Could not show the restored test bench: ${errorMessage(err)}`],
+    };
+  }
+  return result;
 }
 
 declare global {
