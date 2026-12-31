@@ -4,6 +4,7 @@ import { dots, correctWidth, fillText, rect2 } from "./canvasApi";
 import LayoutBuffer from "./layout/layoutBuffer";
 import { simulationArea } from "./simulationArea";
 import {
+  clearPropertyAttributeListeners,
   fillSubcircuitElements,
   prevPropertyObjGet,
   prevPropertyObjSet,
@@ -403,7 +404,7 @@ export function toggleLayoutMode() {
   const simulatorMobileStore = toRefs(useSimulatorMobileStore());
   const propertiesPanelStore = toRefs(usePropertiesPanelStore());
   prevPropertyObjSet(undefined);
-  $(".objectPropertyAttribute").unbind("change keyup paste click");
+  clearPropertyAttributeListeners();
 
   if (layoutModeGet()) {
     layoutModeSet(false);
