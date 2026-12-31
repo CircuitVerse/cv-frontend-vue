@@ -13,6 +13,11 @@
             "layout_elements": "লেআউট এলিমেন্টস",
             "no_elements_available": "কোনো লেআউট এলিমেন্টস উপলব্ধ নেই"
         },
+        "tabs_bar": {
+            "new_circuit": "নতুন সার্কিট তৈরি করুন",
+            "expand_tabs": "ট্যাব বার প্রসারিত করুন",
+            "collapse_tabs": "ট্যাব বার সংকুচিত করুন"
+        },
         "unlabeled": "অনলেবেলড",
         "nav": {
             "untitled_project": "শিরোনামহীন প্রকল্প",

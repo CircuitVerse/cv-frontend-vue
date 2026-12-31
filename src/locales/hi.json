@@ -13,6 +13,11 @@
             "layout_elements": "लेआउट एलिमेंट्स",
             "no_elements_available": "कोई लेआउट एलिमेंट्स उपलब्ध नहीं हैं"
         },
+        "tabs_bar": {
+            "new_circuit": "नया सर्किट बनाएं",
+            "expand_tabs": "टैब बार फैलाएं",
+            "collapse_tabs": "टैब बार संक्षिप्त करें"
+        },
         "unlabeled": "अनलेबल्ड",
         "nav": {
             "untitled_project": "शीर्षकहीन",

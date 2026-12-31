@@ -13,6 +13,11 @@
             "layout_elements": "Layout Elements",
             "no_elements_available": "No layout elements available"
         },
+        "tabs_bar": {
+            "new_circuit": "Create new circuit",
+            "expand_tabs": "Expand tabs bar",
+            "collapse_tabs": "Collapse tabs bar"
+        },
         "unlabeled": "Unlabeled",
         "nav": {
             "untitled_project": "Untitled",
