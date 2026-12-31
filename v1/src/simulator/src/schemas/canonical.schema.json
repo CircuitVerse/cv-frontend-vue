@@ -355,7 +355,7 @@
       "required": ["name", "timePeriod", "clockEnabled", "focussedCircuit", "orderedTabs"],
       "properties": {
         "name": { "type": "string" },
-        "timePeriod": { "type": "number", "minimum": 50 },
+        "timePeriod": { "type": "number", "minimum": 50, "maximum": 2147483647 },
         "clockEnabled": { "type": "boolean" },
         "focussedCircuit": { "$ref": "#/$defs/ScopeId" },
         "orderedTabs": {
