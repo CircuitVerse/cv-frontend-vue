@@ -19,6 +19,25 @@ export function sanitizeLabel(name) {
     return temp
 }
 
+// Verilog treats `\name ` and `name` as the same identifier. An escaped
+// name ends at the first whitespace, however many spaces follow it.
+export function plainName(name) {
+    return name.startsWith('\\') ? name.slice(1).split(/\s/)[0] : name
+}
+
+// Returns name if it is free, otherwise name with a numeric suffix,
+// and marks the result as used
+export function uniqueName(name, usedNames) {
+    const plain = plainName(name)
+    let candidate = plain
+    for (let suffix = 1; usedNames.has(candidate); suffix++) {
+        candidate = plain + '_' + suffix
+    }
+    usedNames.add(candidate)
+    if (candidate === plain) return name
+    return name.startsWith('\\') ? '\\' + candidate + ' ' : candidate
+}
+
 export function generateNodeName(node, currentCount, totalCount) {
     if (node.verilogLabel) return node.verilogLabel
     var parentVerilogLabel = node.parent.verilogLabel

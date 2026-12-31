@@ -3,6 +3,7 @@ import Node, { findNode } from '../node'
 import { simulationArea } from '../simulationArea'
 import { correctWidth, lineTo, moveTo, fillText2 } from '../canvasApi'
 import { colors } from '../themer/themer'
+import { uniqueName } from '../verilogHelpers'
 
 function extractBits(num, start, end) {
     return (num << (32 - end)) >>> (32 - (end - start + 1))
@@ -255,7 +256,13 @@ export default class Splitter extends CircuitElement {
         // Combiner
         if (this.inp1.verilogLabel == '') {
             this.isSplitter = false
-            this.inp1.verilogLabel = this.verilogLabel + '_cmb'
+            const label = this.verilogLabel
+            const name = label.startsWith('\\')
+                ? label.slice(0, -1) + '_cmb '
+                : label + '_cmb'
+            this.inp1.verilogLabel = this.scope.verilogUsedNames
+                ? uniqueName(name, this.scope.verilogUsedNames)
+                : name
             if (
                 !this.scope.verilogWireList[this.bitWidth].includes(
                     this.inp1.verilogLabel

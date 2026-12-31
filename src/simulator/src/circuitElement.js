@@ -13,7 +13,7 @@ import {
 import { colors } from './themer/themer'
 import { layoutModeGet, tempBuffer } from './layoutMode'
 import { fillSubcircuitElements } from './ux'
-import { generateNodeName } from './verilogHelpers'
+import { generateNodeName, uniqueName } from './verilogHelpers'
 
 /**
  * Base class for circuit elements.
@@ -875,11 +875,17 @@ export default class CircuitElement {
                     this.objectType != 'Clock' &&
                     this.nodeList[i].connections.length > 0
                 ) {
-                    this.nodeList[i].verilogLabel = generateNodeName(
-                        this.nodeList[i],
-                        output_count,
-                        output_total
-                    )
+                    if (!this.nodeList[i].verilogLabel) {
+                        const name = generateNodeName(
+                            this.nodeList[i],
+                            output_count,
+                            output_total
+                        )
+                        this.nodeList[i].verilogLabel = this.scope
+                            .verilogUsedNames
+                            ? uniqueName(name, this.scope.verilogUsedNames)
+                            : name
+                    }
 
                     if (
                         !this.scope.verilogWireList[

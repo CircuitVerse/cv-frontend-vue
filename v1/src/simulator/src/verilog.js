@@ -8,7 +8,7 @@
 import { scopeList } from './circuit'
 import { errorDetectedGet } from './engine'
 import modules from './modules'
-import { sanitizeLabel } from './verilogHelpers'
+import { plainName, sanitizeLabel, uniqueName } from './verilogHelpers'
 import CodeMirror from 'codemirror/lib/codemirror.js'
 import 'codemirror/lib/codemirror.css'
 import 'codemirror/addon/hint/show-hint.css'
@@ -422,14 +422,43 @@ export var verilog = {
                     scope.SubCircuit[i].label
                 )
         }
+                // Port and instance names are kept as they are; every other
+        // element and wire gets a name that isn't already used
+        const reserved = [
+            'Input',
+            'Clock',
+            'Output',
+            'SubCircuit',
+        ]
+        const usedNames = new Set()
+        for (const m of reserved) {
+            for (const element of scope[m]) {
+                // Only default subcircuit labels aren't sanitized yet
+                const label =
+                    m === 'SubCircuit'
+                        ? sanitizeLabel(element.label)
+                        : element.label
+                usedNames.add(plainName(label))
+            }
+        }
         for (var i = 0; i < moduleList.length; i++) {
             var m = moduleList[i]
             for (var j = 0; j < scope[m].length; j++) {
-                scope[m][j].verilogLabel =
-                    sanitizeLabel(scope[m][j].label) ||
-                    scope[m][j].verilogName() + '_' + j
+                // Constant labels were already sanitized above
+                const name =
+                    m === 'ConstantVal'
+                        ? scope[m][j].label
+                        : sanitizeLabel(scope[m][j].label) ||
+                          scope[m][j].verilogName() + '_' + j
+                scope[m][j].verilogLabel = reserved.includes(m)
+                    ? name
+                    : uniqueName(name, usedNames)
+                // A constant's output wire is named after the constant
+                if (m === 'ConstantVal')
+                    scope[m][j].output1.verilogLabel = scope[m][j].verilogLabel
             }
         }
+        scope.verilogUsedNames = usedNames
     },
     generateHeader: function (scope = globalScope) {
         // Example: module HalfAdder (a,b,s,c);
