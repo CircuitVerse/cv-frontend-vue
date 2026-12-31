@@ -105,6 +105,25 @@ export default class Tunnel extends CircuitElement {
 
     /**
      * @memberof Tunnel
+     * Verilog export: a tunnel has no gate of its own, so give every
+     * paired tunnel's node the same wire label and continue from there.
+     */
+    processVerilog() {
+        if (!this.inp1.verilogLabel) return
+        for (const tunnel of this.scope.tunnelList[this.identifier]) {
+            if (tunnel.inp1.verilogLabel !== this.inp1.verilogLabel) {
+                tunnel.inp1.verilogLabel = this.inp1.verilogLabel
+                this.scope.stack.push(tunnel.inp1)
+            }
+        }
+    }
+
+    generateVerilog() {
+        return ''
+    }
+
+    /**
+     * @memberof Tunnel
      * function to set tunnel value
      * @param {Scope} scope - tunnel value
      */
