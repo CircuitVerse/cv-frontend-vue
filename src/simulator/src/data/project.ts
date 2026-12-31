@@ -6,7 +6,7 @@
 import { resetScopeList, scopeList, newCircuit } from "../circuit";
 import { showMessage, showError, generateId } from "../utils";
 import { checkIfBackup } from "./backupCircuit";
-import { generateSaveData, getProjectName, setProjectName } from "./save";
+import { generateSaveData, generateSaveDataSync, getProjectName, setProjectName } from "./save";
 import load from "./load";
 import { SimulatorStore } from "#/store/SimulatorStore/SimulatorStore";
 import { confirmOption } from "#/components/helpers/confirmComponent/ConfirmComponent.vue";
@@ -161,20 +161,43 @@ function checkToSave() {
  * Prompt user to save data if unsaved
  * @category data
  */
-window.onbeforeunload = async function () {
+window.onbeforeunload = function (event?: BeforeUnloadEvent) {
   if (projectSaved || embed) return;
 
   if (!checkToSave()) return;
 
-  alert(
-    "You have unsaved changes on this page. Do you want to leave this page and discard your changes or stay on this page?",
-  );
-  // await confirmSingleOption(
-  //     'You have unsaved changes on this page. Do you want to leave this page and discard your changes or stay on this page?'
-  // )
-  const data = await generateSaveData("Untitled");
-  const stringData = JSON.stringify(data);
-  localStorage.setItem("recover", stringData);
+  try {
+    const data = generateSaveDataSync("Untitled", false);
+    if (typeof data === "string") {
+      const parsed = JSON.parse(data);
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        !Array.isArray(parsed) &&
+        Array.isArray(parsed.scopes) &&
+        parsed.scopes.length > 0 &&
+        parsed.scopes.every(
+          (scope: any) =>
+            scope &&
+            typeof scope === "object" &&
+            scope.id != null &&
+            Array.isArray(scope.allNodes),
+        ) &&
+        parsed.focussedCircuit != null &&
+        parsed.scopes.some(
+          (scope: any) => String(scope.id) === String(parsed.focussedCircuit),
+        )
+      ) {
+        localStorage.setItem("recover", data);
+      }
+    }
+  } catch (error) {
+    console.error("Failed to save recovery data:", error);
+  }
+
+  if (event && typeof event.preventDefault === "function") {
+    event.preventDefault();
+  }
   // eslint-disable-next-line consistent-return
   return "Are u sure u want to leave? Any unsaved changes may not be recoverable";
 };

@@ -1,4 +1,6 @@
 import { scopeList } from '../circuit'
+import { getActivePinia } from 'pinia'
+import { useState } from '#/store/SimulatorStore/state'
 import { resetup } from '../setup'
 import { update, updateSubcircuitSet } from '../engine'
 import { stripTags, showMessage } from '../utils'
@@ -67,39 +69,49 @@ function downloadAsImg(name, imgType) {
  * Returns the order of tabs in the project
  */
 export function getTabsOrder() {
-    var tabs = document.getElementById('tabsBar').firstChild.children
+    var tabs = document.getElementById('tabsBar')?.firstElementChild?.children
     var order = []
     for (let i = 0; i < tabs?.length; i++) {
         order.push(tabs[i].id)
     }
-    return order
+    if (order.length > 0) {
+        return order
+    }
+
+    if (getActivePinia()) {
+        const circuitList = useState().circuit_list
+        if (Array.isArray(circuitList) && circuitList.length > 0) {
+            const piniaOrder = circuitList
+                .filter((circuit) => circuit?.id != null)
+                .map((circuit) => String(circuit.id))
+            if (piniaOrder.length > 0) {
+                return piniaOrder
+            }
+        }
+    }
+
+    return Object.keys(scopeList)
 }
 
 /**
- * Generates JSON of the entire project
- * @param {string} name - the name of project
- * @return {JSON}
+ * Generates JSON string of the entire project synchronously using a provided name.
+ * @param {string} name - project name fallback if none is currently set
+ * @param {boolean=} setName - whether to persist the resolved project name
+ * @return {string}
  * @category data
  */
-export async function generateSaveData(name, setName = true) {
+export function generateSaveDataSync(name = 'Untitled', setName = true) {
     let data = {}
+    const resolvedName = getProjectName() || name || 'Untitled'
 
-    // Prompts for name, defaults to Untitled
-    name = getProjectName() || name || (await provideProjectName())
-    if (name instanceof Error) {
-        return new Error('cancel')
-        // throw 'save has been canceled'
-    } else if (name == '') {
-        name = 'Untitled'
-    }
-    data.name = stripTags(name)
+    data.name = stripTags(resolvedName)
     if (setName) setProjectName(data.name)
 
     // Save project details
     data.timePeriod = simulationArea.timePeriod
     data.clockEnabled = simulationArea.clockEnabled
     data.projectId = projectId
-    data.focussedCircuit = globalScope.id
+    data.focussedCircuit = globalScope?.id
     data.orderedTabs = getTabsOrder()
 
     // Project Circuits, each scope is one circuit
@@ -138,8 +150,45 @@ export async function generateSaveData(name, setName = true) {
         saveScope(id)
     }
 
+    const hasMatchingScope = (id) =>
+        id != null &&
+        data.scopes.some((scope) => String(scope?.id) === String(id))
+
+    if (!hasMatchingScope(data.focussedCircuit)) {
+        const serializedScopes = Object.values(scopeList).filter(
+            (scope) => scope && hasMatchingScope(scope.id)
+        )
+        const fallbackScope =
+            serializedScopes.find(
+                (scope) =>
+                    scope.verilogMetadata != null &&
+                    typeof scope.isVisible === 'function' &&
+                    scope.isVisible()
+            ) ?? serializedScopes[0]
+        data.focussedCircuit = fallbackScope?.id ?? data.scopes[0]?.id
+    }
+
     data = JSON.stringify(data);
     return data
+}
+
+/**
+ * Generates JSON of the entire project
+ * @param {string} name - the name of project
+ * @return {JSON}
+ * @category data
+ */
+export async function generateSaveData(name, setName = true) {
+    // Prompts for name, defaults to Untitled
+    name = getProjectName() || name || (await provideProjectName())
+    if (name instanceof Error) {
+        return new Error('cancel')
+        // throw 'save has been canceled'
+    } else if (name == '') {
+        name = 'Untitled'
+    }
+
+    return generateSaveDataSync(name, setName)
 }
 
 // Helper function to download text
