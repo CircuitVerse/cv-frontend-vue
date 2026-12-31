@@ -67,6 +67,8 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
  */
 
+import { PUNCTUATION_KEY_CODES } from '../shortcuts.plugin'
+
 var modifiers = ['ctrl', 'alt', 'shift', 'meta'],
     KEY_MAP = {},
     shifted_symbols = {
@@ -109,18 +111,8 @@ var is_gecko = navigator.userAgent.indexOf('Gecko') != -1,
     is_icab = navigator.vendor && navigator.vendor.indexOf('iCab') != -1
 
 var GECKO_IE_KEYMAP = {
-    186: 59, // ;: in IE
-    187: 61, // =+ in IE
-    188: 44, // ,<
     109: 95, // -_ in Mozilla
     107: 61, // =+ in Mozilla
-    189: 95, // -_ in IE
-    190: 62, // .>
-    191: 47, // /?
-    192: 126, // `~
-    219: 91, // {[
-    220: 92, // \|
-    221: 93, // }]
 }
 
 var OPERA_KEYMAP = {}
@@ -346,7 +338,11 @@ export const KeyCode = {
 
         var c = key.code
         var key_name =
-            key_names[c] || fn_name(c) || num_name(c) || String.fromCharCode(c)
+            key_names[c] ||
+            fn_name(c) ||
+            num_name(c) ||
+            PUNCTUATION_KEY_CODES[c] ||
+            String.fromCharCode(c)
         pieces.push(capitalize(key_name))
         return pieces.join('+')
     },
