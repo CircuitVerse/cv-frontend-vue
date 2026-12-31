@@ -183,6 +183,46 @@ export default class ALU extends CircuitElement {
             simulationArea.simulationQueue.add(this.carryOut)
         }
     }
+    
+    generateVerilog() {
+        // Ports are named because their order differs after a save and reload
+        const wire = (node) => (node.connections.length ? node.verilogLabel : '')
+        const ports = [
+            `.carryOut(${wire(this.carryOut)})`,
+            `.out(${wire(this.output)})`,
+            `.A(${this.inp1.verilogLabel})`,
+            `.B(${this.inp2.verilogLabel})`,
+            `.ctrl(${this.controlSignalInput.verilogLabel})`,
+        ]
+        return `${this.verilogParametrizedType()} ${this.verilogLabel}(${ports.join(', ')});`
+    }
+
+    static moduleVerilog() {
+        return `
+    module ALU(carryOut, out, A, B, ctrl);
+    parameter WIDTH = 1;
+    output reg carryOut;
+    output reg [WIDTH-1:0] out;
+    input [WIDTH-1:0] A, B;
+    input [2:0] ctrl;
+
+    always @(*) begin
+        // defaults cover ctrl = 3 and prevent latches
+        carryOut = 1'b0;
+        out = {WIDTH{1'b0}};
+        case (ctrl)
+        3'd0: out = A & B;
+        3'd1: out = A | B;
+        3'd2: {carryOut, out} = A + B;
+        3'd4: out = A & ~B;
+        3'd5: out = A | ~B;
+        3'd6: out = A - B;
+        3'd7: out = A < B;
+        endcase
+    end
+    endmodule
+    `
+    }
 }
 
 /**
