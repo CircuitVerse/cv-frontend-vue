@@ -1,4 +1,5 @@
 /* eslint-disable import/no-cycle */
+import { getHelpLink } from "../../../../utils/helpLink";
 import { defaultKeys } from "../defaultKeys";
 import { addShortcut, ActionType } from "./addShortcut";
 import { updateHTML } from "../view/panel.ui";
@@ -321,8 +322,10 @@ export const openHotkey = (): void => {
  * Open documentation
  */
 export const openDocumentation = (): void => {
-  const url = simulationArea.lastSelected?.helplink || "https://docs.circuitverse.org/";
-  window.open(url, "_blank");
+  const url = getHelpLink(
+    simulationArea.lastSelected?.helplink ?? "https://docs.circuitverse.org/",
+  );
+  if (url) window.open(url, "_blank", "noopener,noreferrer");
 };
 
 /**
