@@ -207,10 +207,10 @@ function createLogicTable() {
         inputList.length == 0 &&
         outputList.length == 0
     ) {
-        // $(this).dialog('close')
-        SimulatorState.dialogBox.combinationalanalysis_dialog = false
-        output.value = solveBooleanFunction(booleanInputVariables, booleanExpression)
-        if (output.value != null) {
+        const solvedOutput = solveBooleanFunction(booleanInputVariables, booleanExpression)
+        if (solvedOutput != null) {
+            SimulatorState.dialogBox.combinationalanalysis_dialog = false
+            output.value = solvedOutput
             createBooleanPrompt(booleanInputVariables, booleanExpression)
         }
     } else if (
