@@ -20,6 +20,45 @@ export function checkIfBackup(scope) {
     return false
 }
 
+/**
+ * Normalizes verilogMetadata with cloned subCircuitScopeIds and files,
+ * migrating legacy code-only metadata to the multi-file shape.
+ * @param {Object} verilogMetadata
+ * @return {Object}
+ * @category data
+ */
+export function normalizeVerilogMetadata(verilogMetadata) {
+    const {
+        files,
+        topLevelFile,
+        subCircuitScopeIds = [],
+        ...verilogRest
+    } = verilogMetadata
+    const hasFiles =
+        files !== null && typeof files === 'object' && !Array.isArray(files)
+    if (hasFiles) {
+        return {
+            ...verilogRest,
+            subCircuitScopeIds: [...subCircuitScopeIds],
+            files: { ...files },
+            ...(topLevelFile !== undefined ? { topLevelFile } : {}),
+        }
+    }
+    if (typeof verilogRest.code === 'string') {
+        return {
+            ...verilogRest,
+            subCircuitScopeIds: [...subCircuitScopeIds],
+            files: { 'main.v': verilogRest.code },
+            topLevelFile: topLevelFile ?? 'main.v',
+        }
+    }
+    return {
+        ...verilogRest,
+        subCircuitScopeIds: [...subCircuitScopeIds],
+        ...(topLevelFile !== undefined ? { topLevelFile } : {}),
+    }
+}
+
 export function backUp(scope = globalScope) {
     // Disconnection of subcircuits are needed because these are the connections between nodes
     // in current scope and those in the subcircuit's scope
@@ -33,7 +72,7 @@ export function backUp(scope = globalScope) {
     data.layout = scope.layout
 
     // Storing Verilog Properties
-    data.verilogMetadata = scope.verilogMetadata
+    data.verilogMetadata = normalizeVerilogMetadata(scope.verilogMetadata)
 
     // Storing all nodes
     data.allNodes = scope.allNodes.map(extract)

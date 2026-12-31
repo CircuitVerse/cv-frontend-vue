@@ -304,7 +304,12 @@
         "subCircuitScopeIds": {
           "type": "array",
           "items": { "$ref": "#/$defs/ScopeId" }
-        }
+        },
+        "files": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "topLevelFile": { "type": "string" }
       }
     },
     "CanonicalScope": {

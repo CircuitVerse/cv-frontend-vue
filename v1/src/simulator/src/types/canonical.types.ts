@@ -124,6 +124,8 @@ export interface CanonicalScope {
     isMainCircuit: boolean;
     code: string;
     subCircuitScopeIds: string[];
+    files?: Record<string, string>;
+    topLevelFile?: string;
   };
 }
 
