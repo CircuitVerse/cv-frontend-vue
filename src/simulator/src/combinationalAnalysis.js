@@ -261,6 +261,20 @@ export function solveBooleanFunction(inputListNames, booleanExpression) {
        confirmSingleOption('You can only have 8 variables at a time.')
        return
    }
+
+   let parenDepth = 0
+   for (const ch of booleanExpression) {
+       if (ch === '(') parenDepth++
+       else if (ch === ')') parenDepth--
+       if (parenDepth < 0) {
+           confirmSingleOption('Unbalanced parentheses in boolean expression.')
+           return
+       }
+   }
+   if (parenDepth !== 0) {
+       confirmSingleOption('Unbalanced parentheses in boolean expression.')
+       return
+   }
    var matrix = []
    for (i = 0; i < inputListNames.length; i++) {
        matrix[i] = new Array(inputListNames.length)
@@ -293,6 +307,7 @@ export function solveBooleanFunction(inputListNames, booleanExpression) {
        while (equation.indexOf('(') != -1) {
            const start = equation.lastIndexOf('(')
            const end = equation.indexOf(')', start)
+           if (end === -1) return ''
            if (start != -1) {
                equation =
                    equation.substring(0, start) +
