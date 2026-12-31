@@ -3,7 +3,20 @@ import Driver from "driver.js";
  * Defines the steps used by the Driver.js tutorial tour.
  * Each step highlights a UI element and displays contextual guidance.
  */
-
+const step = (element: string, title: string, description: string, position = "top") => ({
+  element,
+  popover: { title, description, position },
+});
+export const mobileTour: Driver.Step[] = [
+  step(".quick-btn-mobile", "Toolbar", "Save, delete, download, undo, redo and more.", "bottom"),
+  step("#tabsBar", "Circuit Tabs", "Switch, add or delete circuits.", "bottom"),
+  step("#guide-workspace", "Workspace", "Place and connect your circuit elements here.", "bottom"),
+  step("#guide-properties", "Properties", "View and change properties."),
+  step("#guide-copy", "Copy and Paste", "Copy the selected elements, then paste them."),
+  step("#guide-select", "Multi-select", "Toggle this to select several elements."),
+  step("#guide-components", "Circuit Elements", "Open the list of elements.", "top-right"),
+  step(".report-sidebar a", "Report System", "Report bugs and issues here.", "top-right"),
+];
 export const tour: Driver.Step[] = [
   {
     element: "#guide_1",
@@ -139,19 +152,42 @@ const animatedTourDriver = new Driver({
   opacity: 0.8,
   padding: 5,
   showButtons: true,
+  onReset: () => {
+    for (const el of [document.documentElement, document.body]) {
+      el.scrollTop = 0;
+      el.scrollLeft = 0;
+    }
+  },
 });
 
 /**
  * Launches the interactive tutorial tour for the simulator UI.
  */
 export function showTourGuide(): void {
+  const drawerClose = document.querySelector<HTMLElement>(
+    ".navDrawer.v-navigation-drawer--active .navDrawerClose"
+  );
+  drawerClose?.click();
+
   const maximizeButton = document.querySelector(".draggable-panel .maximize") as HTMLElement | null;
   if (maximizeButton) {
     maximizeButton.click();
   }
-  animatedTourDriver.defineSteps(tour);
-  animatedTourDriver.start();
-  localStorage.setItem("tutorials_tour_done", "true");
+
+  setTimeout(
+    () => {
+      const isMobile = !!document.querySelector("#guide-properties");
+        const visibleSteps = (isMobile ? mobileTour : tour).filter((step) => {
+        const el = document.querySelector(step.element as string);
+        return !!el && el.getClientRects().length > 0;
+      });
+      animatedTourDriver.defineSteps(visibleSteps);
+      animatedTourDriver.start();
+      localStorage.setItem("tutorials_tour_done", "true");
+    },
+    drawerClose ? 300 : 0
+  );
 }
+
 
 export default showTourGuide;

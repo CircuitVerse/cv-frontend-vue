@@ -1,5 +1,6 @@
 <template>
     <div
+        id="guide_1"
         ref="elementsPanelRef"
         class="noSelect defaultCursor draggable-panel draggable-panel-css modules ce-panel elementPanel"
     >
