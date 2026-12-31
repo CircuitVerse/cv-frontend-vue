@@ -31,9 +31,10 @@
 
     <InputGroups
         property-name="Clock Time (ms):"
-        :property-value="(simulationArea as any).timePeriod"
+        :property-value="clockTime"
         property-value-type="number"
         value-min="50"
+        value-max="2147483647"
         step-size="10"
         property-input-name="changeClockTime"
         property-input-id="clockTime"
@@ -107,7 +108,7 @@ import { toggleLayoutMode } from '#/simulator/src/layoutMode'
 //     scopeList,
 // } from '#/simulator/src/circuit'
 // import { showMessage } from '#/simulator/src/utils'
-import { simulationArea } from '#/simulator/src/simulationArea'
+import { clockTime } from '#/simulator/src/simulationArea'
 import { clockEnabled } from '#/simulator/src/sequential'
 import InputGroups from '#/components/Panels/Shared/InputGroups.vue'
 // import MessageBox from '#/components/MessageBox/messageBox.vue'

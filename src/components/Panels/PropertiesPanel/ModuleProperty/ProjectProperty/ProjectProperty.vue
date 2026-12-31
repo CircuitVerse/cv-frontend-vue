@@ -31,12 +31,14 @@
 
     <InputGroups
         :property-name="$t('simulator.panel_body.project_property.clock_time')"
-        :property-value="(simulationArea as any).timePeriod"
+        :property-value="clockTime"
         property-value-type="number"
         value-min="50"
+        value-max="2147483647"
         step-size="10"
         property-input-name="changeClockTime"
         property-input-id="clockTime"
+        @change="resetClockTimeInput"
     />
 
     <p>
@@ -109,7 +111,7 @@ import { toggleLayoutMode } from '#/simulator/src/layoutMode'
 //     scopeList,
 // } from '#/simulator/src/circuit'
 // import { showMessage } from '#/simulator/src/utils'
-import { simulationArea } from '#/simulator/src/simulationArea'
+import { clockTime } from '#/simulator/src/simulationArea'
 import { clockEnabled } from '#/simulator/src/sequential'
 import InputGroups from '#/components/Panels/Shared/InputGroups.vue'
 // import MessageBox from '#/components/MessageBox/messageBox.vue'
@@ -149,6 +151,9 @@ function onCircnameBlur() {
         circuitNameDraft.value = 'Untitled'
         changeCircuitName('Untitled')
     }
+}
+function resetClockTimeInput(event: Event) {
+    ;(event.target as HTMLInputElement).value = String(clockTime.value)
 }
 const simulatorMobileStore = useSimulatorMobileStore()
 const propertiesPanelStore = usePropertiesPanelStore()

@@ -30,7 +30,7 @@
                         :value="value[1].val"
                         :label="value[1].label"
                         name="text1"
-                        @keyup="(payload) => converter(payload)"
+                        @input="(payload) => converter(payload)"
                     />
                     <br /><br />
                 </div>
@@ -73,7 +73,7 @@
                       :value="value[1].val"
                       :label="value[1].label"
                       name="text1"
-                      @keyup="(payload) => converter(payload)"
+                      @input="(payload) => converter(payload)"
                   />
                   <br /><br />
               </div>
@@ -119,7 +119,7 @@ onMounted(() => {
     SimulatorState.dialogBox.hex_bin_dec_converter_dialog = false
 })
 
-function converter(e: KeyboardEvent) {
+function converter(e: Event) {
     const target = <HTMLInputElement>e.target!
     let value = target.value
 
