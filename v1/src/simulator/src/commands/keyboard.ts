@@ -44,6 +44,34 @@ function isPointerOutsideCanvas(): boolean {
   );
 }
 
+export function syncModifierKeys(
+  event: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "shiftKey">,
+): void {
+  simulationArea.controlDown = Boolean(event.ctrlKey || event.metaKey);
+  simulationArea.shiftDown = Boolean(event.shiftKey);
+}
+
+function resetModifierKeys(): void {
+  simulationArea.controlDown = false;
+  simulationArea.shiftDown = false;
+}
+
+/**
+ * Resets modifier flags when the simulator window loses focus.
+ */
+export function handleSimulatorWindowBlur(): void {
+  resetModifierKeys();
+}
+
+/**
+ * Resets modifier flags when the document becomes hidden.
+ */
+export function handleSimulatorVisibilityChange(): void {
+  if (document.hidden) {
+    resetModifierKeys();
+  }
+}
+
 /**
  * Handles `keyup` on the window: releases the shift / control modifier
  * flags and closes full view on Escape.
@@ -53,27 +81,18 @@ export function handleSimulatorKeyUp(e: KeyboardEvent): void {
   if (e.key === "Escape") exitFullView();
 
   scheduleUpdate(1);
-  simulationArea.shiftDown = e.shiftKey;
-  if (e.keyCode == 16) {
-    simulationArea.shiftDown = false;
-  }
-  if (e.key == "Meta" || e.key == "Control") {
-    simulationArea.controlDown = false;
-  }
+  syncModifierKeys(e);
 }
 
 /**
- * Handles `keydown` on the window (capture phase). Ignored while an input
- * or any element other than `<body>` has focus.
+ * Handles `keydown` on the window (capture phase). Synchronizes modifier
+ * state before ignoring shortcuts while an input or any element other than
+ * `<body>` has focus.
  * @param e - keyboard event
  */
 export function handleSimulatorKeyDown(e: KeyboardEvent): void {
+  syncModifierKeys(e);
   if (isTypingTarget()) return;
-
-  simulationArea.shiftDown = e.shiftKey;
-  if (e.key == "Meta" || e.key == "Control") {
-    simulationArea.controlDown = true;
-  }
 
   if (simulationArea.controlDown && e.key.charCodeAt(0) == 122 && !simulationArea.shiftDown) {
     // detect the special CTRL-Z code
@@ -97,11 +116,6 @@ export function handleSimulatorKeyDown(e: KeyboardEvent): void {
   errorDetectedSet(false);
   updateSimulationSet(true);
   updatePositionSet(true);
-  simulationArea.shiftDown = e.shiftKey;
-
-  if (e.key == "Meta" || e.key == "Control") {
-    simulationArea.controlDown = true;
-  }
 
   scheduleUpdate(1);
   updateCanvasSet(true);
@@ -169,7 +183,6 @@ export function handleSimulatorKeyDown(e: KeyboardEvent): void {
   if (isPointerOutsideCanvas()) return;
 
   if (e.keyCode == 16) {
-    simulationArea.shiftDown = true;
     if (
       lastSelected &&
       !lastSelected.keyDown &&

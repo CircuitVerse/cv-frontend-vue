@@ -238,7 +238,7 @@ import { simulationArea } from '#/simulator/src/simulationArea'
 import { paste } from '#/simulator/src/events'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
 import { useState } from '#/store/SimulatorStore/state'
-import { reactive, ref, watch } from 'vue'
+import { onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 
 const simulatorMobileStore = useSimulatorMobileStore()
 const selectMultiple = ref(false)
@@ -260,8 +260,29 @@ watch(() => simulatorMobileStore.isVerilog, (val) => {
 const copyBtnClick = () => {
     window.document.execCommand('copy')
     simulationArea.shiftDown = false
+    selectMultiple.value = false
     simulatorMobileStore.isCopy = true
 }
+
+const resetMobileMultiSelect = () => {
+    selectMultiple.value = false
+}
+
+const handleVisibilityChange = () => {
+    if (document.hidden) {
+        resetMobileMultiSelect()
+    }
+}
+
+onMounted(() => {
+    window.addEventListener('blur', resetMobileMultiSelect)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+})
+
+onUnmounted(() => {
+    window.removeEventListener('blur', resetMobileMultiSelect)
+    document.removeEventListener('visibilitychange', handleVisibilityChange)
+})
 
 const pasteBtnClick = () => {
     paste(localStorage.getItem('clipboardData'));

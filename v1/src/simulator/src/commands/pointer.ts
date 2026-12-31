@@ -28,6 +28,7 @@ import { removeMiniMap, updatelastMinimapShown } from "../minimap";
 import { layoutModeGet, layoutUpdate } from "../layoutMode";
 import { updateRestrictedElementsList } from "../restrictedElementDiv";
 import { useSimulatorMobileStore } from "#/store/simulatorMobileStore";
+import { syncModifierKeys } from "./keyboard";
 import { zoomBy } from "./zoom";
 
 type PointerLikeEvent = MouseEvent | TouchEvent;
@@ -185,6 +186,9 @@ export function resetPinch(): void {
  * @param e - mouse or touch event
  */
 export function panStart(e: PointerLikeEvent): void {
+  if (!simulationArea.touch && "shiftKey" in e) {
+    syncModifierKeys(e);
+  }
   coordinate = getCoordinate(e);
   simulationArea.mouseDown = true;
   // Deselect Input
