@@ -37,6 +37,31 @@ function getBitWidth(bitsJSON) {
     }
 }
 
+function makeSplitter(bitWidth, split) {
+    return new Splitter(0, 0, undefined, undefined, bitWidth, split)
+}
+
+// Widens a signed value by copying its sign bit into the extra bits.
+// Returns the splitter that holds the wide value and the node for the narrow one.
+function signExtend(width, wideWidth) {
+    if (width == wideWidth) {
+        const splitter = makeSplitter(width, [width])
+        return { splitter, input: splitter.outputs[0] }
+    }
+
+    const lowBits = width > 1 ? [width - 1] : []
+    const source = makeSplitter(width, [...lowBits, 1])
+    const splitter = makeSplitter(wideWidth, [
+        ...lowBits,
+        ...Array(wideWidth - width + 1).fill(1),
+    ])
+    const sign = source.outputs.at(-1)
+    splitter.outputs.forEach((node, i) =>
+        (i < lowBits.length ? source.outputs[i] : sign).connect(node)
+    )
+    return { splitter, input: source.inp1 }
+}
+
 class verilogUnaryGate {
     constructor(deviceJSON) {
         this.bitWidth = 1
@@ -428,7 +453,12 @@ class verilogNegationGate extends verilogUnaryGate {
         this.notGate = new NotGate(400, 0, undefined, undefined, this.bitWidth)
         this.adder = new Adder(300, 0, undefined, undefined, this.bitWidth)
 
-        if (this.inputBitWidth != this.bitWidth) {
+        if (this.inputBitWidth != this.bitWidth && deviceJSON['signed']) {
+            const operand = signExtend(this.inputBitWidth, this.bitWidth)
+            this.splitter = operand.splitter
+            this.splitter.inp1.connect(this.notGate.inp1)
+            this.input = operand.input
+        } else if (this.inputBitWidth != this.bitWidth) {
             var extraBits = this.bitWidth - this.inputBitWidth
             this.splitter = new Splitter(
                 600,
@@ -599,7 +629,9 @@ class verilogXnorGate extends verilogBinaryGate {
 }
 
 class verilogMathGate extends verilogBinaryGate {
-    constructor(deviceJSON, includeOutBitWidth, isComparison = false) {
+    // signedMode only applies if both inputs are signed. 'compare' is for < <= > >=,
+    // 'extend' sign-extends both inputs to the widest of the inputs and the result.
+    constructor(deviceJSON, includeOutBitWidth, signedMode) {
         super(deviceJSON)
 
         this.bitWidth = Math.max(
@@ -607,8 +639,13 @@ class verilogMathGate extends verilogBinaryGate {
             deviceJSON['bits']['in2']
         )
 
-        if (includeOutBitWidth) {
-            this.bitWidth = Math.max(deviceJSON['bits']['out'], this.bitWidth)
+        const signed = deviceJSON['signed']
+        const mode = signed?.in1 && signed?.in2 ? signedMode : undefined
+
+        // Values are limited to 32 bits. The converters send no result width for == and !=.
+        const outBitWidth = deviceJSON['bits']['out']
+        if (includeOutBitWidth || (mode == 'extend' && outBitWidth <= 32)) {
+            this.bitWidth = Math.max(outBitWidth, this.bitWidth)
         }
 
         if (!Number.isInteger(deviceJSON['bits'])) {
@@ -616,9 +653,16 @@ class verilogMathGate extends verilogBinaryGate {
             this.in2BitWidth = deviceJSON['bits']['in2']
         }
 
-        const signed = deviceJSON['signed']
-        if (isComparison && signed?.in1 && signed?.in2) {
+        if (mode == 'compare') {
             this.connectSignedOperands()
+            return
+        }
+        if (mode == 'extend') {
+            const operand1 = signExtend(this.in1BitWidth, this.bitWidth)
+            const operand2 = signExtend(this.in2BitWidth, this.bitWidth)
+            this.in1Splitter = operand1.splitter
+            this.in2Splitter = operand2.splitter
+            this.input = [operand1.input, operand2.input]
             return
         }
 
@@ -699,9 +743,6 @@ class verilogMathGate extends verilogBinaryGate {
     }
 
     connectSignedOperands() {
-        const makeSplitter = (bitWidth, split) =>
-            new Splitter(0, 0, undefined, undefined, bitWidth, split)
-
         const separate = (width) =>
             makeSplitter(width, width > 1 ? [width - 1, 1] : [1])
         this.in1Sign = separate(this.in1BitWidth)
@@ -733,7 +774,7 @@ class verilogMathGate extends verilogBinaryGate {
 
 class verilogEqGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON, false)
+        super(deviceJSON, false, 'extend')
 
         var bitWidthSplit = []
 
@@ -772,7 +813,7 @@ class verilogEqGate extends verilogMathGate {
 
 class verilogNeGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON, false)
+        super(deviceJSON, false, 'extend')
 
         var bitWidthSplit = []
 
@@ -812,7 +853,7 @@ class verilogNeGate extends verilogMathGate {
 
 class verilogLtGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON, false, true)
+        super(deviceJSON, false, 'compare')
         this.constant7 = new ConstantVal(0, 0, undefined, undefined, 3, '111')
         this.alu = new ALU(0, 0, undefined, undefined, this.bitWidth)
         this.splitter = new Splitter(
@@ -836,7 +877,7 @@ class verilogLtGate extends verilogMathGate {
 
 class verilogGtGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON, false, true)
+        super(deviceJSON, false, 'compare')
         this.constant7 = new ConstantVal(0, 0, undefined, undefined, 3, '111')
         this.alu = new ALU(0, 0, undefined, undefined, this.bitWidth)
         this.splitter = new Splitter(
@@ -861,7 +902,7 @@ class verilogGtGate extends verilogMathGate {
 
 class verilogGeGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON, false, true)
+        super(deviceJSON, false, 'compare')
         this.constant7 = new ConstantVal(0, 0, undefined, undefined, 3, '111')
         this.alu = new ALU(0, 0, undefined, undefined, this.bitWidth)
         this.splitter = new Splitter(
@@ -887,7 +928,7 @@ class verilogGeGate extends verilogMathGate {
 
 class verilogLeGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON, false, true)
+        super(deviceJSON, false, 'compare')
         this.constant7 = new ConstantVal(0, 0, undefined, undefined, 3, '111')
         this.alu = new ALU(0, 0, undefined, undefined, this.bitWidth)
         this.splitter = new Splitter(
@@ -914,7 +955,7 @@ class verilogLeGate extends verilogMathGate {
 
 class verilogAdditionGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON, false)
+        super(deviceJSON, false, 'extend')
 
         this.outBitWidth = deviceJSON['bits']['out']
 
@@ -943,7 +984,7 @@ class verilogAdditionGate extends verilogMathGate {
 
 class verilogMultiplicationGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON)
+        super(deviceJSON, false, 'extend')
 
         this.outBitWidth = deviceJSON['bits']['out']
 
@@ -1075,7 +1116,7 @@ class verilogShiftRightGate extends verilogMathGate {
 
 class verilogSubtractionGate extends verilogMathGate {
     constructor(deviceJSON) {
-        super(deviceJSON, true)
+        super(deviceJSON, true, 'extend')
 
         this.alu = new ALU(0, 0, undefined, undefined, this.bitWidth)
 
