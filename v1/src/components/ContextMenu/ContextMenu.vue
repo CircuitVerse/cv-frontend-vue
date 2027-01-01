@@ -14,10 +14,13 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, onMounted } from 'vue'
+import { onMounted } from 'vue'
 import undo from '../../simulator/src/data/undo'
 import { paste } from '../../simulator/src/events'
-import { deleteSelected } from '../../simulator/src/ux'
+import {
+    deleteSelected,
+    hideContextMenu as hideSimulatorContextMenu,
+} from '../../simulator/src/ux'
 import { createNewCircuitScope } from '../../simulator/src/circuit'
 import logixFunction from '../../simulator/src/data'
 
@@ -32,21 +35,8 @@ const contextMenuOptions = [
     'Center Focus',
 ] as const
 
-const menuEl = ref<HTMLElement | null>(null)
-const visible = ref(false)
-
-function hideContextMenu() {
-    if (!menuEl.value) return
-    menuEl.value.style.opacity = '0'
-    setTimeout(() => {
-        if (!menuEl.value) return
-        menuEl.value.style.visibility = 'hidden'
-        visible.value = false
-    }, 200)
-}
-
 function menuItemClicked(index: number) {
-    hideContextMenu()
+    hideSimulatorContextMenu()
     switch (index) {
         case 0: document.execCommand('copy'); break
         case 1: document.execCommand('cut'); break
@@ -60,7 +50,6 @@ function menuItemClicked(index: number) {
 }
 
 onMounted(() => {
-    menuEl.value = document.getElementById('contextMenu')
-    hideContextMenu()
+    hideSimulatorContextMenu()
 })
 </script>
