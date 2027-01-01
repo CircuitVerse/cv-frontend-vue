@@ -143,6 +143,7 @@
     <!-- --------------------------------------------------------------------------------------------- -->
 
     <v-btn
+      id="guide-components"
       class="cir-ele-btn"
       @mousedown="simulatorMobileStore.showElementsPanel = !simulatorMobileStore.showElementsPanel"
       :style="{bottom: simulatorMobileStore.showElementsPanel ? '10rem' : '2rem'}"
@@ -152,6 +153,7 @@
     </v-btn>
 
     <v-btn
+      id="guide-select"
       class="cir-btn"
       @mousedown="(e: React.MouseEvent) => {
         if(simulationArea.shiftDown == false) {
@@ -179,6 +181,7 @@
     </v-btn>
 
     <v-btn
+      id="guide-copy"
       class="cir-btn"
       @mousedown="copyBtnClick()"
       :style="{bottom: simulatorMobileStore.showElementsPanel ? '16rem' : '8rem'}"
@@ -188,6 +191,7 @@
     </v-btn>
 
     <v-btn
+      id="guide-copy"
       class="cir-btn"
       @mousedown="pasteBtnClick()"
       :style="{bottom: simulatorMobileStore.showElementsPanel ? '16rem' : '8rem'}"
@@ -197,6 +201,7 @@
     </v-btn>
 
     <v-btn
+      id="guide-properties"
       class="cir-btn"
       @mousedown="propertiesBtnClick()"
       :style="{bottom: simulatorMobileStore.showElementsPanel ? `${propertiesPanelPos.up}rem` : `${propertiesPanelPos.down}rem`}"
@@ -204,6 +209,12 @@
     >
         <i class="fa-solid fa-sliders"></i>
     </v-btn>
+
+    <div
+      v-if="simulatorMobileStore.showMobileView"
+      id="guide-workspace"
+      style="position: fixed; top: 30%; left: 10%; width: 80%; height: 30%; pointer-events: none"
+    ></div>
 
     <ElementsPanelMobile v-if="simulatorMobileStore.showMobileView" />
     <PropertiesPanelMobile v-if="simulatorMobileStore.showMobileView" />
