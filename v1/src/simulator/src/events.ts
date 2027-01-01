@@ -1,4 +1,5 @@
 /* eslint-disable import/no-cycle */
+import type {} from "./globals";
 import Scope, { scopeList, switchCircuit, newCircuit } from "./circuit";
 
 import { loadScope } from "./data/load";
@@ -7,12 +8,13 @@ import {
   updateSimulationSet,
   updateSubcircuitSet,
   forceResetNodesSet,
+  updateCanvasSet,
 } from "./engine";
 import { backUp } from "./data/backupCircuit";
 import { getNextPosition } from "./modules";
 import { generateId } from "./utils";
 import { simulationArea } from "./simulationArea";
-import { TestbenchData } from "#/simulator/src/testbench";
+import { TestbenchData } from "./testbench";
 import { moduleList, updateOrder } from "./metadata";
 
 /**
@@ -104,6 +106,9 @@ export function paste(copyData: string): void {
       globalScope[l].push(...tempScope[l]);
     }
   });
+  simulationArea.multipleObjectSelections = [];
+  simulationArea.lastSelected = undefined;
+  selectAll(tempScope);
   for (let i = 0; i < tempScope.Input.length; i++) {
     tempScope.Input[i].layoutProperties.y = getNextPosition(0, globalScope);
     tempScope.Input[i].layoutProperties.id = generateId();
@@ -115,6 +120,7 @@ export function paste(copyData: string): void {
   }
   updateSimulationSet(true);
   updateSubcircuitSet(true);
+  updateCanvasSet(true);
   scheduleUpdate();
   globalScope.ox = oldOx;
   globalScope.oy = oldOy;

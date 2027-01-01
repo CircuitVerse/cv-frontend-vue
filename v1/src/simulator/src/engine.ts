@@ -7,7 +7,16 @@ import type Scope from "./circuit";
 import { layoutModeGet, layoutUpdate } from "./layoutMode";
 import plotArea from "./plotArea";
 import { simulationArea } from "./simulationArea";
-import { dots, canvasMessage, findDimensions, rect2 } from "./canvasApi";
+import {
+  dots,
+  canvasMessage,
+  findDimensions,
+  getSelectionBounds,
+  isPointInSelectionBounds,
+  rect2,
+  SELECTION_BOX_PADDING,
+} from "./canvasApi";
+import { colors } from "./themer/themer";
 import { showProperties, prevPropertyObjGet } from "./ux";
 import { showError } from "./utils";
 import miniMapArea from "./minimap";
@@ -69,6 +78,130 @@ var objectSelection = false;
  */
 export function objectSelectionSet(param: boolean) {
   objectSelection = param;
+}
+
+var draggingSelectionBox = false;
+var selectionBoxInteracted = false;
+var pendingShiftToggle: unknown = undefined;
+
+/**
+ * Clears any active or pending selection-box drag state.
+ */
+export function resetSelectionBoxDrag(): void {
+  draggingSelectionBox = false;
+  selectionBoxInteracted = false;
+  pendingShiftToggle = undefined;
+}
+
+/**
+ * Records an element for deferred Shift-click deselection on mouseup
+ * unless the gesture turns into a selection-box drag.
+ */
+export function deferShiftToggle(element: unknown): void {
+  pendingShiftToggle = element;
+}
+
+/**
+ * Consumes and returns any pending Shift-click deselection target.
+ */
+export function consumePendingShiftToggle(): unknown {
+  const target = pendingShiftToggle;
+  pendingShiftToggle = undefined;
+  return target;
+}
+
+/**
+ * Consumes and resets the flag indicating the last pointer interaction
+ * pressed inside an active selection bounding box.
+ */
+export function consumeSelectionBoxDrag(): boolean {
+  const interacted = selectionBoxInteracted;
+  selectionBoxInteracted = false;
+  return interacted;
+}
+
+/**
+ * Captures a drag gesture inside an active selection bounding box once the
+ * pointer has moved past the click threshold.
+ */
+export function tryStartSelectionBoxDrag(scope: Scope | any = globalScope): boolean {
+  if (draggingSelectionBox) return true;
+  const moved =
+    Math.hypot(
+      simulationArea.mouseRawX - simulationArea.mouseDownRawX,
+      simulationArea.mouseRawY - simulationArea.mouseDownRawY,
+    ) > 4;
+  if (
+    moved &&
+    simulationArea.mouseDown &&
+    simulationArea.multipleObjectSelections.length > 0 &&
+    simulationArea.lastSelected !== scope.root &&
+    (!simulationArea.selected ||
+      !simulationArea.lastSelected ||
+      !simulationArea.multipleObjectSelections.includes(simulationArea.lastSelected) ||
+      simulationArea.shiftDown ||
+      pendingShiftToggle !== undefined)
+  ) {
+    const downX = (simulationArea.mouseDownRawX - globalScope.ox) / globalScope.scale;
+    const downY = (simulationArea.mouseDownRawY - globalScope.oy) / globalScope.scale;
+    if (isPointInSelectionBounds(downX, downY, simulationArea.multipleObjectSelections)) {
+      const prevSelected = simulationArea.lastSelected as
+        | {
+            objectType?: string;
+            clicked?: boolean;
+            wasClicked?: boolean;
+            x?: number;
+            y?: number;
+            oldx?: number;
+            oldy?: number;
+          }
+        | null
+        | undefined;
+      const groupAlreadyDragging =
+        pendingShiftToggle !== undefined ||
+        (simulationArea.lastSelected != null &&
+          prevSelected?.objectType !== "Node" &&
+          simulationArea.multipleObjectSelections.includes(simulationArea.lastSelected)) ||
+        simulationArea.multipleObjectSelections.some(
+          (obj) => obj.objectType !== "Node" && Boolean((obj as { clicked?: boolean }).clicked),
+        );
+      if (prevSelected && "clicked" in prevSelected) {
+        prevSelected.clicked = false;
+        prevSelected.wasClicked = false;
+        if (
+          !groupAlreadyDragging &&
+          prevSelected.objectType !== "Node" &&
+          typeof prevSelected.oldx === "number" &&
+          typeof prevSelected.oldy === "number"
+        ) {
+          prevSelected.x = prevSelected.oldx;
+          prevSelected.y = prevSelected.oldy;
+        }
+      }
+      simulationArea.selected = true;
+      simulationArea.lastSelected = scope.root;
+      simulationArea.hover = scope.root;
+      draggingSelectionBox = true;
+      selectionBoxInteracted = true;
+      pendingShiftToggle = undefined;
+      for (const obj of simulationArea.multipleObjectSelections) {
+        if (obj.objectType === "Node") {
+          const nodeObj = obj as { clicked?: boolean; wasClicked?: boolean };
+          nodeObj.clicked = false;
+          nodeObj.wasClicked = false;
+        }
+        if (
+          !groupAlreadyDragging &&
+          "startDragging" in obj &&
+          typeof obj.startDragging === "function"
+        ) {
+          obj.startDragging();
+        }
+      }
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -190,7 +323,11 @@ export function errorDetectedGet() {
  * @property {number} string - the message
  * @category engine
  */
-export var canvasMessageData = {
+export var canvasMessageData: {
+  x: number | undefined;
+  y: number | undefined;
+  string: string | undefined;
+} = {
   x: undefined,
   y: undefined,
   string: undefined,
@@ -279,8 +416,36 @@ export function renderCanvas(scope: Scope) {
     }
   }
   // Show any message
-  if (canvasMessageData.string !== undefined) {
+  if (
+    canvasMessageData.string !== undefined &&
+    canvasMessageData.x !== undefined &&
+    canvasMessageData.y !== undefined
+  ) {
     canvasMessage(ctx, canvasMessageData.string, canvasMessageData.x, canvasMessageData.y);
+  }
+  // Show bounding box around multi-selected / pasted elements
+  if (simulationArea.multipleObjectSelections.length > 0) {
+    const bounds = getSelectionBounds(simulationArea.multipleObjectSelections);
+    if (bounds) {
+      ctx.beginPath();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = colors["out_rect"] || "blue";
+      ctx.fillStyle = colors["color_wire_sel"] || "blue";
+      rect2(
+        ctx,
+        bounds.minX - SELECTION_BOX_PADDING,
+        bounds.minY - SELECTION_BOX_PADDING,
+        bounds.maxX - bounds.minX + SELECTION_BOX_PADDING * 2,
+        bounds.maxY - bounds.minY + SELECTION_BOX_PADDING * 2,
+        0,
+        0,
+        "RIGHT",
+      );
+      ctx.globalAlpha = 0.1;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.stroke();
+    }
   }
   // If multiple object selections are going on, show selected area
   if (objectSelection) {
@@ -301,10 +466,23 @@ export function renderCanvas(scope: Scope) {
     ctx.stroke();
     ctx.fill();
   }
-  if (simulationArea.hover !== undefined) {
+  if (draggingSelectionBox) {
+    simulationArea.canvas.style.cursor = "grabbing";
+  } else if (simulationArea.hover !== undefined) {
     simulationArea.canvas.style.cursor = "pointer";
   } else if (simulationArea.mouseDown) {
     simulationArea.canvas.style.cursor = "grabbing";
+  } else if (
+    simulationArea.multipleObjectSelections.length > 0 &&
+    simulationArea.mouseXf !== undefined &&
+    simulationArea.mouseYf !== undefined &&
+    isPointInSelectionBounds(
+      simulationArea.mouseXf,
+      simulationArea.mouseYf,
+      simulationArea.multipleObjectSelections,
+    )
+  ) {
+    simulationArea.canvas.style.cursor = "move";
   } else {
     simulationArea.canvas.style.cursor = "default";
   }
@@ -321,8 +499,21 @@ export function updateSelectionsAndPane(scope: Scope | any = globalScope) {
     simulationArea.selected = true;
     simulationArea.lastSelected = scope.root;
     simulationArea.hover = scope.root;
-    // Selecting multiple objects
-    if (simulationArea.shiftDown) {
+    selectionBoxInteracted = false;
+    const downX = (simulationArea.mouseDownRawX - globalScope.ox) / globalScope.scale;
+    const downY = (simulationArea.mouseDownRawY - globalScope.oy) / globalScope.scale;
+    if (
+      simulationArea.multipleObjectSelections.length > 0 &&
+      isPointInSelectionBounds(downX, downY, simulationArea.multipleObjectSelections)
+    ) {
+      draggingSelectionBox = true;
+      selectionBoxInteracted = true;
+      for (const obj of simulationArea.multipleObjectSelections) {
+        if ("startDragging" in obj && typeof obj.startDragging === "function") {
+          obj.startDragging();
+        }
+      }
+    } else if (simulationArea.shiftDown) {
       objectSelectionSet(true);
     } else if (!embed) {
       findDimensions(scope);
@@ -331,8 +522,16 @@ export function updateSelectionsAndPane(scope: Scope | any = globalScope) {
       if (miniMap) miniMap.style.display = "block";
     }
   } else if (simulationArea.lastSelected === scope.root && simulationArea.mouseDown) {
-    // pane canvas to give an idea of grid moving
-    if (!objectSelection) {
+    // Drag entire multi-selection or pane canvas to give an idea of grid moving
+    if (draggingSelectionBox) {
+      for (const obj of simulationArea.multipleObjectSelections) {
+        if ("drag" in obj && typeof obj.drag === "function") {
+          obj.drag();
+        }
+      }
+      updatePositionSet(true);
+      updateCanvasSet(true);
+    } else if (!objectSelection) {
       globalScope.ox =
         simulationArea.mouseRawX - simulationArea.mouseDownRawX + simulationArea.oldx;
       globalScope.oy =
@@ -351,11 +550,20 @@ export function updateSelectionsAndPane(scope: Scope | any = globalScope) {
         using shift + mouse movement to select an area but
         not shift + click
         */
+    if (draggingSelectionBox) {
+      for (const obj of simulationArea.multipleObjectSelections) {
+        if ("drag" in obj && typeof obj.drag === "function") {
+          obj.drag();
+        }
+      }
+    }
     simulationArea.lastSelected = undefined;
     simulationArea.selected = false;
     simulationArea.hover = undefined;
+    draggingSelectionBox = false;
     if (objectSelection) {
       objectSelectionSet(false);
+      selectionBoxInteracted = true;
       var x1 = simulationArea.mouseDownX;
       var x2 = simulationArea.mouseX;
       var y1 = simulationArea.mouseDownY;
@@ -432,7 +640,9 @@ export function play(scope: Scope | any = globalScope, resetNodes: boolean = fal
     }
     elem = simulationArea.simulationQueue.pop();
 
-    elem.resolve();
+    if ("resolve" in elem && typeof elem.resolve === "function") {
+      elem.resolve();
+    }
 
     stepCount++;
     if (stepCount > 1000000) {
@@ -444,8 +654,8 @@ export function play(scope: Scope | any = globalScope, resetNodes: boolean = fal
   // Check for Contentions
   if (simulationArea.contentionPending.size() > 0) {
     for (const [ourNode, theirNode] of simulationArea.contentionPending.nodes()) {
-      ourNode.highlighted = true;
-      theirNode.highlighted = true;
+      if ("highlighted" in ourNode) ourNode.highlighted = true;
+      if ("highlighted" in theirNode) theirNode.highlighted = true;
     }
 
     forceResetNodesSet(true);
@@ -526,9 +736,12 @@ export function update(scope: Scope | any = globalScope, updateEverything: boole
   }
   // Update UI position
   if (updatePosition || updateEverything) {
+    // Defer claiming group drag until pointer moves so clicks on elements inside the box still work
+    tryStartSelectionBoxDrag(scope);
     for (let i = 0; i < updateOrder.length; i++) {
       for (let j = 0; j < (scope as any)[updateOrder[i]].length; j++) {
-        updated |= (scope as any)[updateOrder[i]][j].update();
+        const elementUpdated = Boolean((scope as any)[updateOrder[i]][j].update());
+        updated = updated || elementUpdated;
       }
     }
   }

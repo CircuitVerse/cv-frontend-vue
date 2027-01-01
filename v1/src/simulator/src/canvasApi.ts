@@ -9,51 +9,55 @@ var unit = 10;
 
 export function findDimensions(scope: any = globalScope) {
   var totalObjects = 0;
-  simulationArea.minWidth = undefined;
-  simulationArea.maxWidth = undefined;
-  simulationArea.minHeight = undefined;
-  simulationArea.maxHeight = undefined;
+  let minWidth: number | undefined;
+  let maxWidth: number | undefined;
+  let minHeight: number | undefined;
+  let maxHeight: number | undefined;
   for (var i = 0; i < updateOrder.length; i++) {
     if (updateOrder[i] !== "wires") {
       for (var j = 0; j < scope[updateOrder[i]].length; j++) {
         totalObjects += 1;
         var obj = scope[updateOrder[i]][j];
         if (totalObjects === 1) {
-          simulationArea.minWidth = obj.absX();
-          simulationArea.minHeight = obj.absY();
-          simulationArea.maxWidth = obj.absX();
-          simulationArea.maxHeight = obj.absY();
+          minWidth = obj.absX();
+          minHeight = obj.absY();
+          maxWidth = obj.absX();
+          maxHeight = obj.absY();
         }
         if (obj.objectType !== "Node") {
-          if (obj.y - obj.upDimensionY < simulationArea.minHeight) {
-            simulationArea.minHeight = obj.y - obj.upDimensionY;
+          if (minHeight === undefined || obj.y - obj.upDimensionY < minHeight) {
+            minHeight = obj.y - obj.upDimensionY;
           }
-          if (obj.y + obj.downDimensionY > simulationArea.maxHeight) {
-            simulationArea.maxHeight = obj.y + obj.downDimensionY;
+          if (maxHeight === undefined || obj.y + obj.downDimensionY > maxHeight) {
+            maxHeight = obj.y + obj.downDimensionY;
           }
-          if (obj.x - obj.leftDimensionX < simulationArea.minWidth) {
-            simulationArea.minWidth = obj.x - obj.leftDimensionX;
+          if (minWidth === undefined || obj.x - obj.leftDimensionX < minWidth) {
+            minWidth = obj.x - obj.leftDimensionX;
           }
-          if (obj.x + obj.rightDimensionX > simulationArea.maxWidth) {
-            simulationArea.maxWidth = obj.x + obj.rightDimensionX;
+          if (maxWidth === undefined || obj.x + obj.rightDimensionX > maxWidth) {
+            maxWidth = obj.x + obj.rightDimensionX;
           }
         } else {
-          if (obj.absY() < simulationArea.minHeight) {
-            simulationArea.minHeight = obj.absY();
+          if (minHeight === undefined || obj.absY() < minHeight) {
+            minHeight = obj.absY();
           }
-          if (obj.absY() > simulationArea.maxHeight) {
-            simulationArea.maxHeight = obj.absY();
+          if (maxHeight === undefined || obj.absY() > maxHeight) {
+            maxHeight = obj.absY();
           }
-          if (obj.absX() < simulationArea.minWidth) {
-            simulationArea.minWidth = obj.absX();
+          if (minWidth === undefined || obj.absX() < minWidth) {
+            minWidth = obj.absX();
           }
-          if (obj.absX() > simulationArea.maxWidth) {
-            simulationArea.maxWidth = obj.absX();
+          if (maxWidth === undefined || obj.absX() > maxWidth) {
+            maxWidth = obj.absX();
           }
         }
       }
     }
   }
+  simulationArea.minWidth = minWidth;
+  simulationArea.maxWidth = maxWidth;
+  simulationArea.minHeight = minHeight;
+  simulationArea.maxHeight = maxHeight;
   simulationArea.objectList = updateOrder;
 }
 
@@ -112,6 +116,78 @@ export function fitToSelection(selected: any[]) {
   globalScope.centerFocus(true, 4 * DPR, true);
 }
 
+export const SELECTION_BOX_PADDING = 10;
+
+/**
+ * Checks whether a canvas-coordinate point falls inside the padded bounding box
+ * of the given selected elements.
+ */
+export function isPointInSelectionBounds(x: number, y: number, elements: any[]): boolean {
+  const bounds = getSelectionBounds(elements);
+  if (!bounds) return false;
+  return (
+    x >= bounds.minX - SELECTION_BOX_PADDING &&
+    x <= bounds.maxX + SELECTION_BOX_PADDING &&
+    y >= bounds.minY - SELECTION_BOX_PADDING &&
+    y <= bounds.maxY + SELECTION_BOX_PADDING
+  );
+}
+
+/**
+ * Computes the bounding box of the given selected elements in canvas coordinates
+ * without mutating `simulationArea` dimension globals.
+ */
+export function getSelectionBounds(
+  elements: any[],
+): { minX: number; minY: number; maxX: number; maxY: number } | null {
+  if (!elements || elements.length === 0) return null;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const obj of elements) {
+    if (!obj) continue;
+    if (obj.objectType === "Node") {
+      const x = obj.absX();
+      const y = obj.absY();
+      minX = Math.min(minX, x);
+      maxX = Math.max(maxX, x);
+      minY = Math.min(minY, y);
+      maxY = Math.max(maxY, y);
+    } else if (obj.objectType !== "Wire") {
+      let left = obj.leftDimensionX ?? 0;
+      let right = obj.rightDimensionX ?? 0;
+      let up = obj.upDimensionY ?? 0;
+      let down = obj.downDimensionY ?? 0;
+      if (!obj.directionFixed && !obj.overrideDirectionRotation) {
+        if (obj.direction === "LEFT") {
+          [left, right] = [right, left];
+        } else if (obj.direction === "DOWN") {
+          [left, right, up, down] = [down, up, left, right];
+        } else if (obj.direction === "UP") {
+          [left, right, up, down] = [down, up, right, left];
+        }
+      }
+      minX = Math.min(minX, obj.x - left);
+      maxX = Math.max(maxX, obj.x + right);
+      minY = Math.min(minY, obj.y - up);
+      maxY = Math.max(maxY, obj.y + down);
+      if (Array.isArray(obj.nodeList)) {
+        for (const node of obj.nodeList) {
+          minX = Math.min(minX, node.absX());
+          maxX = Math.max(maxX, node.absX());
+          minY = Math.min(minY, node.absY());
+          maxY = Math.max(maxY, node.absY());
+        }
+      }
+    }
+  }
+
+  return Number.isFinite(minX) ? { minX, minY, maxX, maxY } : null;
+}
+
 // Function used to change the zoom level wrt to a point
 // fn to change scale (zoom) - It also shifts origin so that the position
 // of the object in focus doesn't change
@@ -124,7 +200,12 @@ export function changeScale(delta: number, xx?: any, yy?: any, method: number = 
     xx = (width / 2 - globalScope.ox) / globalScope.scale;
     yy = (height / 2 - globalScope.oy) / globalScope.scale;
   } else if (xx === undefined || yy === undefined || xx === "zoomButton" || yy === "zoomButton") {
-    if (simulationArea.lastSelected && simulationArea.lastSelected.objectType !== "Wire") {
+    if (
+      simulationArea.lastSelected &&
+      simulationArea.lastSelected.objectType !== "Wire" &&
+      "x" in simulationArea.lastSelected &&
+      "y" in simulationArea.lastSelected
+    ) {
       // selected object
       xx = simulationArea.lastSelected.x;
       yy = simulationArea.lastSelected.y;
@@ -169,13 +250,14 @@ export function dots(dots = true, transparentBackground = false, force = false) 
   const oy = globalScope.oy % scale; // offset
 
   const backgroundCtx = backgroundArea.context;
-  if (!backgroundCtx) return;
+  const backgroundCanvas = backgroundArea.canvas;
+  if (!backgroundCtx || !backgroundCanvas) return;
 
-  const canvasWidth = backgroundArea.canvas.width; // max X distance
-  const canvasHeight = backgroundArea.canvas.height; // max Y distance
+  const canvasWidth = backgroundCanvas.width; // max X distance
+  const canvasHeight = backgroundCanvas.height; // max Y distance
 
-  backgroundArea.canvas.style.left = `${(ox - scale) / DPR}px`; // adjust left position of canvas
-  backgroundArea.canvas.style.top = `${(oy - scale) / DPR}px`; // adjust top position of canvas
+  backgroundCanvas.style.left = `${(ox - scale) / DPR}px`; // adjust left position of canvas
+  backgroundCanvas.style.top = `${(oy - scale) / DPR}px`; // adjust top position of canvas
 
   if (globalScope.scale === simulationArea.prevScale && !force) return;
 
