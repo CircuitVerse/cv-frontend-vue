@@ -165,7 +165,7 @@ const animatedTourDriver = new Driver({
  */
 export function showTourGuide(): void {
   const drawerClose = document.querySelector<HTMLElement>(
-    ".navDrawer.v-navigation-drawer--active .navDrawerClose"
+    ".navDrawer.v-navigation-drawer--active .navDrawerClose",
   );
   drawerClose?.click();
 
@@ -177,7 +177,7 @@ export function showTourGuide(): void {
   setTimeout(
     () => {
       const isMobile = !!document.querySelector("#guide-properties");
-        const visibleSteps = (isMobile ? mobileTour : tour).filter((step) => {
+      const visibleSteps = (isMobile ? mobileTour : tour).filter((step) => {
         const el = document.querySelector(step.element as string);
         return !!el && el.getClientRects().length > 0;
       });
@@ -185,9 +185,8 @@ export function showTourGuide(): void {
       animatedTourDriver.start();
       localStorage.setItem("tutorials_tour_done", "true");
     },
-    drawerClose ? 300 : 0
+    drawerClose ? 300 : 0,
   );
 }
-
 
 export default showTourGuide;
