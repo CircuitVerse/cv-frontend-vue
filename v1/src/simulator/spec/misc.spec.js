@@ -18,7 +18,9 @@ import i18n from '#/locales/i18n';
 import { routes } from '#/router';
 import vuetify from '#/plugins/vuetify';
 import simulator from '#/pages/simulator.vue';
-
+import Tunnel from '../src/modules/Tunnel';
+import TriState from '../src/modules/TriState';
+import { play } from '../src/engine';
 vi.mock('codemirror', async (importOriginal) => {
     const actual = await importOriginal();
     return {
@@ -110,6 +112,90 @@ describe('Simulator Misc-Elements Testing', () => {
         const result = runAll(testData.Tunnel);
         expect(result.summary.passed).toBe(2);
     });
+    test.each([0, 1])(
+        'Tunnel propagates undefined after disabling a tri-state buffer carrying %i',
+        (value) => {
+            const scope = new Scope('TunnelPropagation');
+
+            const data = new Input(100, 100, scope);
+            const enable = new Input(100, 200, scope);
+            const buffer = new TriState(200, 100, scope);
+
+            const source = new Tunnel(300, 100, scope, 'RIGHT', 1, 'T');
+            const receiver = new Tunnel(400, 200, scope, 'LEFT', 1, 'T');
+
+            data.output1.connect(buffer.inp1);
+            enable.output1.connect(buffer.state);
+            buffer.output1.connect(source.inp1);
+
+            data.state = value;
+            enable.state = 1;
+
+            play(scope, true);
+
+            expect(source.inp1.value).toBe(value);
+            expect(receiver.inp1.value).toBe(value);
+
+            enable.state = 0;
+
+            play(scope);
+
+            expect(source.inp1.value).toBeUndefined();
+            expect(receiver.inp1.value).toBeUndefined();
+
+            enable.state = 1;
+
+            play(scope);
+
+            expect(receiver.inp1.value).toBe(value);
+    }
+);
+    test('Tunnel preserves the signal when another driver remains enabled', () => {
+        const scope = new Scope('TunnelMultipleDrivers');
+
+        const data = new Input(100, 100, scope);
+        const enableA = new Input(100, 200, scope);
+        const enableB = new Input(100, 300, scope);
+
+        const bufferA = new TriState(200, 100, scope);
+        const bufferB = new TriState(200, 300, scope);
+
+        const tunnelA = new Tunnel(300, 100, scope, 'RIGHT', 1, 'T');
+        const tunnelB = new Tunnel(300, 300, scope, 'RIGHT', 1, 'T');
+        const receiver = new Tunnel(400, 200, scope, 'LEFT', 1, 'T');
+
+        data.output1.connect(bufferA.inp1);
+        data.output1.connect(bufferB.inp1);
+
+        enableA.output1.connect(bufferA.state);
+        enableB.output1.connect(bufferB.state);
+
+        bufferA.output1.connect(tunnelA.inp1);
+        bufferB.output1.connect(tunnelB.inp1);
+
+        data.state = 1;
+        enableA.state = 1;
+        enableB.state = 1;
+
+        play(scope, true);
+
+        expect(receiver.inp1.value).toBe(1);
+
+        // Disable only the first driver
+        enableA.state = 0;
+        play(scope);
+
+        expect(receiver.inp1.value).toBe(1);
+
+        // Disable the remaining driver
+        enableB.state = 0;
+        play(scope);
+
+        expect(tunnelA.inp1.value).toBeUndefined();
+        expect(tunnelB.inp1.value).toBeUndefined();
+        expect(receiver.inp1.value).toBeUndefined();
+    }
+);
 
     test("2's Compliment working", () => {
         const result = runAll(testData.comp);
