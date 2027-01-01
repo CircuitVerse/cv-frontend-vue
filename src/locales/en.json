@@ -224,7 +224,8 @@
                 "import_csv": "Import CSV",
                 "export_csv": "Export CSV",
                 "attach": "Attach",
-                "add_io_before_test": "Add at least one input and one output before adding a test"
+                "add_io_before_test": "Add at least one input and one output before adding a test",
+                "invalid_bitwidth": "Testbench: bit widths must be whole numbers from 1 to 64"
             }
         },
         "tooltip": {

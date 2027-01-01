@@ -1,3 +1,5 @@
+import type { TestData } from "#/store/testBenchStore";
+
 /** Directions supported by simulator components and labels. */
 export type Direction = "LEFT" | "RIGHT" | "UP" | "DOWN";
 
@@ -100,6 +102,16 @@ export interface CanonicalLayout {
   subcircuitSymbol: SubcircuitSymbol;
 }
 
+/** One input or output column of a test bench. */
+export type TestbenchIO = TestData["groups"][number]["inputs"][number];
+
+/** Test bench attached to a scope; restored on import but excluded from the structural hash. */
+export interface CanonicalTestbenchData {
+  testData: TestData;
+  currentGroup: number;
+  currentCase: number;
+}
+
 /** Canonical serialized data for one simulator scope. */
 export interface CanonicalScope {
   canonicalHash: string;
@@ -125,6 +137,7 @@ export interface CanonicalScope {
     code: string;
     subCircuitScopeIds: string[];
   };
+  testbenchData?: CanonicalTestbenchData;
 }
 
 /** Canonical serialized data for a complete simulator project. */

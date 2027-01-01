@@ -4,6 +4,8 @@ import type Node from "../node";
 import { SimulatorStore } from "#/store/SimulatorStore/SimulatorStore";
 import { useProjectStore } from "#/store/projectStore";
 import { simulationArea } from "../simulationArea";
+import { useActions } from "#/store/SimulatorStore/actions";
+import { isValidCanonicalTestbench } from "./validate";
 import type {
   CanonicalScope,
   CanonicalAnnotation,
@@ -19,6 +21,8 @@ import type {
   ComponentInstance,
   RoutingConnection,
   RoutingEndpoint,
+  CanonicalTestbenchData,
+  TestbenchIO,
 } from "../types/canonical.types";
 
 /** Maps live node objects to their position in Scope.allNodes */
@@ -776,6 +780,45 @@ function buildCanonicalComponents(components: FinalComponentDraft[]) {
 }
 
 /**
+ * Copies the test attached to a scope. Run All results are left out because they are recomputed.
+ * Returns undefined when the test would not pass the importer's schema.
+ */
+function buildTestbenchData({
+  testData,
+  currentGroup,
+  currentCase,
+}: CanonicalTestbenchData): CanonicalTestbenchData | undefined {
+  const copyIO = ({ label, bitWidth, values }: TestbenchIO) => ({
+    label,
+    bitWidth,
+    values: [...values],
+  });
+
+  let testbench: CanonicalTestbenchData;
+  try {
+    testbench = {
+      testData: {
+        type: testData.type,
+        title: testData.title ?? "",
+        groups: testData.groups.map((group) => ({
+          label: group.label,
+          inputs: group.inputs.map(copyIO),
+          outputs: group.outputs.map(copyIO),
+          n: group.n,
+        })),
+      },
+      currentGroup,
+      currentCase,
+    };
+  } catch {
+    // Malformed attachments from older saves (e.g. groups: null) are skipped like invalid ones
+    return undefined;
+  }
+
+  return isValidCanonicalTestbench(testbench) ? testbench : undefined;
+}
+
+/**
  * Computes a SHA-256 hash for the given text.
  */
 async function sha256(text: string): Promise<string> {
@@ -925,6 +968,7 @@ function buildProjectMetadata(scopes: Scope[], topologicalOrder: number[]) {
 // await (await import('/simulatorvue/v1/src/simulator/src/data/canonical.ts')).canonicaliseProject(Object.values((await import('/simulatorvue/v1/src/simulator/src/circuit.ts')).scopeList))
 export async function canonicaliseProject(
   scopeOrScopes: Scope | Scope[],
+  { includeTestbenches = true } = {},
 ): Promise<CanonicalProject> {
   const scopes = Array.isArray(scopeOrScopes) ? scopeOrScopes : [scopeOrScopes];
   const pairs = new Map<number, CanonicalScope>();
@@ -969,6 +1013,17 @@ export async function canonicaliseProject(
   for (const id of topologicalOrder) {
     const scope = scopeById.get(id)!;
     const circuit = await canonicaliseScope(scope, childHashes);
+    if (includeTestbenches && scope.testbenchData) {
+      const testbenchData = buildTestbenchData(scope.testbenchData);
+      if (testbenchData) {
+        circuit.testbenchData = testbenchData;
+      } else {
+        useActions().showMessage(
+          `Testbench: the test on "${scope.name}" is invalid and was not exported`,
+          "error",
+        );
+      }
+    }
     pairs.set(id, circuit);
     childHashes.set(id, circuit.canonicalHash);
     circuitHashes.push(circuit.canonicalHash);

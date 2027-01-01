@@ -4,6 +4,8 @@ import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
 import { errorDetectedGet, errorDetectedSet, forceResetNodesSet } from "../engine";
+import { backUp, scheduleBackup } from "./backupCircuit";
+import { projectSavedSet } from "./project";
 
 // Declare global variables
 declare let globalScope: Scope;
@@ -15,30 +17,36 @@ declare let globalScope: Scope;
  * @category data
  */
 export default function undo(scope: Scope = globalScope): void {
-  if (layoutModeGet() || scope.backups.length < 2) return;
+  if (layoutModeGet()) return;
+  // Record edits made since the last mousedown so this step reverts only the latest one
+  if (scope.backups.length) scheduleBackup(scope);
+  if (scope.backups.length < 2) return;
 
   const previousError = errorDetectedGet();
   const { ox, oy, scale } = saveGlobalScopePosition();
   resetGlobalScopePosition();
 
   (window as any).loading = true;
-  let tempScope: Scope | undefined;
+  let restored: { tempScope: Scope; restoredData: string } | undefined;
   try {
-    tempScope = createTempScope(scope);
+    restored = createTempScope(scope);
   } finally {
     globalScope.ox = ox;
     globalScope.oy = oy;
     (window as any).loading = false;
   }
-  if (!tempScope) {
+  if (!restored) {
     errorDetectedSet(previousError);
     return;
   }
 
+  const { tempScope, restoredData } = restored;
   const undoData = popLastBackup(scope)!;
   scope.history.push(undoData);
+  tempScope.backups[tempScope.backups.length - 1] = restoredData;
 
   updateGlobalScope(tempScope, ox, oy, scale);
+  projectSavedSet(false);
   forceResetNodesSet(true);
   updateRestrictedElementsInScope();
 }
@@ -60,7 +68,7 @@ function popLastBackup(scope: Scope): string | undefined {
   return scope.backups.pop();
 }
 
-function createTempScope(scope: Scope): Scope | undefined {
+function createTempScope(scope: Scope): { tempScope: Scope; restoredData: string } | undefined {
   try {
     const tempScope = new Scope(scope.name);
     loadScope(tempScope, JSON.parse(scope.backups[scope.backups.length - 2]));
@@ -70,8 +78,11 @@ function createTempScope(scope: Scope): Scope | undefined {
     tempScope.id = scope.id;
     tempScope.name = scope.name;
     tempScope.testbenchData = scope.testbenchData;
+    // Keep the restored entry identical to how the loaded circuit serializes, so the next
+    // backup does not mistake a different connection order for a new edit
+    const restoredData = JSON.stringify(backUp(tempScope));
 
-    return tempScope;
+    return { tempScope, restoredData };
   } catch (error) {
     console.error("Failed to restore undo backup:", error);
     return undefined;

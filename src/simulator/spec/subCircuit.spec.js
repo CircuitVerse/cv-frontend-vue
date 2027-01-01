@@ -3,6 +3,7 @@ import load from '../src/data/load';
 import circuitData from './circuits/subCircuit-circuitdata.json';
 import { runAll } from '../src/testbench';
 import testData from './testData/subCircuit-testdata.json';
+import { simulationArea } from '../src/simulationArea';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
 import { createRouter, createWebHistory } from 'vue-router';
@@ -81,5 +82,28 @@ describe('SubCircuit Testing', () => {
     test('subCircuit working', () => {
         const result = runAll(testData.subCircuit);
         expect(result.summary.passed).toBe(8);
+    });
+
+    test('runAll restarts the clock when a group cannot be run', () => {
+        const data = JSON.parse(JSON.stringify(testData.subCircuit));
+        const second = JSON.parse(JSON.stringify(data.groups[0]));
+        second.inputs[0].label = 'missing';
+        data.groups.push(second);
+        simulationArea.clockEnabled = true;
+
+        expect(() => runAll(data)).toThrow();
+        expect(simulationArea.clockEnabled).toBe(true);
+    });
+
+    test('runAll leaves a paused clock paused when a group cannot be run', () => {
+        const data = JSON.parse(JSON.stringify(testData.subCircuit));
+        const second = JSON.parse(JSON.stringify(data.groups[0]));
+        second.inputs[0].label = 'missing';
+        data.groups.push(second);
+        simulationArea.clockEnabled = false;
+
+        expect(() => runAll(data)).toThrow();
+        expect(simulationArea.clockEnabled).toBe(false);
+        simulationArea.clockEnabled = true;
     });
 });
