@@ -43,7 +43,7 @@ export default class Demultiplexer extends CircuitElement {
         }
 
         this.changeControlSignalSize = function (size) {
-            if (size === undefined || size < 1 || size > 32) return
+            if (size === undefined || size < 1 || size > 10) return
             if (this.controlSignalSize === size) return
             const obj = new Demultiplexer(
                 this.x,
@@ -130,7 +130,8 @@ export default class Demultiplexer extends CircuitElement {
             this.output1[i].value = 0
         }
 
-        this.output1[this.controlSignalInput.value].value = this.input.value
+        const selected = this.output1[this.controlSignalInput.value]
+        if (selected) selected.value = this.input.value
 
         for (let i = 0; i < this.output1.length; i++) {
             simulationArea.simulationQueue.add(this.output1[i])

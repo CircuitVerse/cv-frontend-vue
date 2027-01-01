@@ -9,6 +9,7 @@
             name="setProjectName"
             v-model="projectStore.project.name"
             :oninput="projectStore.setProjectNameDefined"
+            @blur="onProjnameBlur"
         />
     </p>
 
@@ -22,15 +23,18 @@
             type="text"
             autocomplete="off"
             name="changeCircuitName"
-            :value="SimulatorState.activeCircuit?.name"
+            :value="circuitNameDraft"
+            @input="circuitNameDraft = ($event.target as HTMLInputElement).value"
+            @blur="onCircnameBlur"
         />
     </p>
 
     <InputGroups
         property-name="Clock Time (ms):"
-        :property-value="(simulationArea as any).timePeriod"
+        :property-value="clockTime"
         property-value-type="number"
         value-min="50"
+        value-max="2147483647"
         step-size="10"
         property-input-name="changeClockTime"
         property-input-id="clockTime"
@@ -43,7 +47,7 @@
                 type="checkbox"
                 class="objectPropertyAttributeChecked"
                 name="changeClockEnable"
-                checked
+                :checked="clockEnabled"
             />
             <span class="slider"></span
         ></label>
@@ -56,6 +60,7 @@
                 type="checkbox"
                 class="objectPropertyAttributeChecked"
                 name="changeLightMode"
+                :checked="propertiesPanelStore.lightMode"
             />
             <span class="slider"></span>
         </label>
@@ -103,7 +108,8 @@ import { toggleLayoutMode } from '#/simulator/src/layoutMode'
 //     scopeList,
 // } from '#/simulator/src/circuit'
 // import { showMessage } from '#/simulator/src/utils'
-import { simulationArea } from '#/simulator/src/simulationArea'
+import { clockTime } from '#/simulator/src/simulationArea'
+import { clockEnabled } from '#/simulator/src/sequential'
 import InputGroups from '#/components/Panels/Shared/InputGroups.vue'
 // import MessageBox from '#/components/MessageBox/messageBox.vue'
 // import { ref, Ref, onMounted, watch } from 'vue'
@@ -112,13 +118,45 @@ import { useProjectStore } from '#/store/projectStore'
 // import DeleteCircuit from '#/components/helpers/deleteCircuit/DeleteCircuit.vue'
 import { closeCircuit } from '#/components/helpers/deleteCircuit/DeleteCircuit.vue'
 import { useSimulatorMobileStore } from '#/store/simulatorMobileStore'
+import { usePropertiesPanelStore } from '#/store/propertiesPanelStore'
 import { watch } from 'vue'
 import { ref } from 'vue'
+import { changeCircuitName } from '#/simulator/src/circuit'
 
 const projectStore = useProjectStore()
 const SimulatorState = <SimulatorStateType>useState()
 const circnameInput = ref<HTMLInputElement | null>(null)
+const circuitNameDraft = ref(SimulatorState.activeCircuit?.name ?? '')
+watch(
+    () => SimulatorState.activeCircuit?.id,
+    () => {
+        circuitNameDraft.value = SimulatorState.activeCircuit?.name ?? ''
+    }
+)
+
+watch(
+    () => SimulatorState.activeCircuit?.name,
+    () => {
+        if (document.activeElement?.id !== 'circname') {
+            circuitNameDraft.value = SimulatorState.activeCircuit?.name ?? ''
+        }
+    }
+)
+
+function onCircnameBlur() {
+    if (!circuitNameDraft.value.trim()) {
+        circuitNameDraft.value = 'Untitled'
+        changeCircuitName('Untitled')
+    }
+}
 const simulatorMobileStore = useSimulatorMobileStore()
+const propertiesPanelStore = usePropertiesPanelStore()
+
+function onProjnameBlur() {
+    if (!(projectStore.project.name ?? '').trim()) {
+        projectStore.project.name = 'Untitled'
+    }
+}
 
 watch(() => SimulatorState.circuit_name_clickable, () => {
     setTimeout(() => {

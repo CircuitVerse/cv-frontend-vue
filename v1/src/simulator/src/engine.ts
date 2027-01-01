@@ -15,6 +15,8 @@ import { resetup } from "./setup";
 import { verilogModeGet } from "./Verilog2CV";
 import { renderOrder, updateOrder } from "./metadata";
 import ContentionPendingData from "./contention";
+import { getActivePinia } from "pinia";
+import { usePropertiesPanelStore } from "#/store/propertiesPanelStore";
 
 /**
  * Core of the simulation and rendering algorithm.
@@ -239,6 +241,9 @@ export function changeLightMode(val: boolean) {
         miniMap.style.opacity = "1";
       }, 200);
     }
+  }
+  if (getActivePinia()) {
+    usePropertiesPanelStore().lightMode = Boolean(lightMode);
   }
   resetup();
 }
