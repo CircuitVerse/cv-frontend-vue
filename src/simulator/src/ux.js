@@ -175,7 +175,8 @@ function checkValidBitWidth() {
         selector === undefined ||
         selector.val() > 32 ||
         selector.val() < 1 ||
-        !$.isNumeric(selector.val())
+        !$.isNumeric(selector.val()) ||
+        !Number.isInteger(Number(selector.val()))
     ) {
         // fallback to previously saves state
         selector.val(selector.attr('old-val'))
@@ -193,6 +194,8 @@ export function objectPropertyAttributeUpdate() {
     let { value } = this
     if (this.type === 'number') {
         value = parseFloat(value)
+        // checkValidBitWidth cannot restore a width it never saw, so a fraction can still get here
+        if (this.name === 'newBitWidth' && !Number.isInteger(value)) return
     }
     if (simulationArea.lastSelected && simulationArea.lastSelected[this.name]) {
         simulationArea.lastSelected[this.name](value)

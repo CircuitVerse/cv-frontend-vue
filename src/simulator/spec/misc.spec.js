@@ -6,6 +6,12 @@ import { runAll } from '../src/testbench';
 import Splitter from '../src/modules/Splitter';
 import Adder from '../src/modules/Adder';
 import ALU from '../src/modules/ALU';
+import Output from '../src/modules/Output';
+import Counter from '../src/modules/Counter';
+import XorGate from '../src/modules/XorGate';
+import TestBenchInput from '../src/testbench/testbenchInput';
+import TestBenchOutput from '../src/testbench/testbenchOutput';
+import { errorDetectedSet, play } from '../src/engine';
 import verilogMultiplier from '../src/modules/verilogMultiplier';
 import verilogPower from '../src/modules/verilogPower';
 import Scope, { scopeList } from '../src/circuit';
@@ -239,6 +245,151 @@ describe('Simulator Misc-Elements Testing', () => {
         expect(splitter.bitWidth).toBe(8);
         expect(splitter.inp1.bitWidth).toBe(8);
         expect(splitter.outputs.map((node) => node.bitWidth)).toEqual([1, 3]);
+    });
+
+    describe('values wider than the bit width', () => {
+        let scope;
+
+        const drawnText = (element) => {
+            const spy = vi.spyOn(simulationArea.context, 'fillText');
+            try {
+                element.customDraw();
+                return spy.mock.calls.map(([text]) => text).join('');
+            } finally {
+                spy.mockRestore();
+            }
+        };
+
+        beforeEach(() => {
+            scope = new Scope('WideValues');
+            errorDetectedSet(false);
+        });
+
+        afterEach(() => {
+            simulationArea.simulationQueue.reset();
+            errorDetectedSet(false);
+        });
+
+        test('Output shows x after shrinking and the driven value after restoring', () => {
+            const input = new Input(0, 0, scope, 'RIGHT', 4);
+            const output = new Output(100, 0, scope, 'LEFT', 4);
+            input.output1.connect(output.inp1);
+            input.state = 15;
+            play(scope);
+            expect(drawnText(output)).toBe('1111');
+
+            output.newBitWidth(1);
+            expect(drawnText(output)).toBe('x');
+            expect(output.inp1.value).toBe(15);
+
+            output.newBitWidth(4);
+            expect(drawnText(output)).toBe('1111');
+        });
+
+        test('Output keeps a steady Counter value when its width is set unchanged', () => {
+            const counter = new Counter(0, 0, scope, 4);
+            const output = new Output(100, 0, scope, 'LEFT', 4);
+            counter.output.connect(output.inp1);
+            counter.value = 9;
+            play(scope);
+            expect(output.inp1.value).toBe(9);
+
+            output.newBitWidth(4);
+            play(scope);
+            expect(output.inp1.value).toBe(9);
+            expect(drawnText(output)).toBe('1001');
+        });
+
+        test('Output shows x for a negative value', () => {
+            const output = new Output(100, 0, scope, 'LEFT', 32);
+            output.inp1.value = -(2 ** 31);
+            expect(drawnText(output)).toBe('x'.repeat(32));
+        });
+
+        test('TB_Output shows x for a live value wider than its width', () => {
+            const tbInput = new TestBenchInput(0, 0, scope, 'RIGHT', 'Wide', {
+                inputs: [],
+                outputs: [{ label: 'y', bitWidth: 4, values: ['1111'] }],
+                n: 1,
+            });
+            const tbOutput = new TestBenchOutput(200, 0, scope, 'RIGHT', 'Wide');
+            tbInput.running = true;
+            tbInput.iteration = 1;
+            tbOutput.inputs[0].value = 15;
+
+            tbOutput.newBitWidth(1);
+
+            expect(drawnText(tbOutput)).toContain('x');
+        });
+
+        test('testbench reports X for an output value wider than its width', () => {
+            const input = new Input(0, 0, scope, 'RIGHT', 4);
+            const output = new Output(100, 0, scope, 'LEFT', 4);
+            input.label = 'a';
+            output.label = 'y';
+            input.output1.connect(output.inp1);
+            input.state = 15;
+            play(scope);
+            // What the testbench validation auto fix does for a 1-bit test output
+            output.newBitWidth(1);
+
+            const result = runAll({
+                type: 'comb',
+                title: 'Wide',
+                groups: [{
+                    label: 'g',
+                    n: 1,
+                    inputs: [{ label: 'a', bitWidth: 4, values: ['1111'] }],
+                    outputs: [{ label: 'y', bitWidth: 1, values: ['1'] }],
+                }],
+            }, scope);
+
+            expect(result.detailed.groups[0].outputs[0].results).toEqual(['X']);
+        });
+
+        test('32-bit XOR drives an unsigned value that the Output draws', () => {
+            const a = new Input(0, 0, scope, 'RIGHT', 32);
+            const b = new Input(0, 100, scope, 'RIGHT', 32);
+            const xor = new XorGate(200, 50, scope, 'RIGHT', 2, 32);
+            const output = new Output(400, 50, scope, 'LEFT', 32);
+            a.output1.connect(xor.inp[0]);
+            b.output1.connect(xor.inp[1]);
+            xor.output1.connect(output.inp1);
+            a.state = 2 ** 31;
+            b.state = 0;
+            play(scope);
+
+            expect(output.inp1.value).toBe(2 ** 31);
+            expect(drawnText(output)).toBe(`1${'0'.repeat(31)}`);
+        });
+
+        test('32-bit ALU logic operations drive unsigned values', () => {
+            const a = new Input(0, 0, scope, 'RIGHT', 32);
+            const b = new Input(0, 100, scope, 'RIGHT', 32);
+            const ctrl = new Input(0, 200, scope, 'RIGHT', 3);
+            const alu = new ALU(200, 50, scope, 'RIGHT', 32);
+            const output = new Output(400, 50, scope, 'LEFT', 32);
+            a.output1.connect(alu.inp1);
+            b.output1.connect(alu.inp2);
+            ctrl.output1.connect(alu.controlSignalInput);
+            alu.output.connect(output.inp1);
+            const high = 2 ** 31;
+            const cases = [
+                [0, high, high, high],
+                [1, high, 0, high],
+                [4, high, 0, high],
+                [5, 0, 0, 2 ** 32 - 1],
+            ];
+            cases.forEach(([op, aValue, bValue, expected]) => {
+                ctrl.state = op;
+                a.state = aValue;
+                b.state = bValue;
+                play(scope);
+
+                expect(output.inp1.value).toBe(expected);
+                expect(drawnText(output)).toBe(expected.toString(2).padStart(32, '0'));
+            });
+        });
     });
 
     describe('Verilog multiplier precision', () => {
