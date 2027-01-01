@@ -4,21 +4,15 @@
     </a>
 </template>
 
-<script>
-export default {
-    name: 'Logo',
-    props: {
-        cvlogo: {
-            type: String,
-            default: 'logo',
-        },
-    },
-    data() {
-        return {}
-    },
-}
+<script setup lang="ts">
+ withDefaults(defineProps<{
+  cvlogo?: string
+}>(), {
+  cvlogo: 'logo'
+})
 </script>
 
 <style scoped>
 /* @import url('./Logo.css'); */
 </style>
+
