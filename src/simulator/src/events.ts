@@ -214,6 +214,28 @@ export function cut(copyList: any[]): string | undefined {
  */
 export function copy(copyList: any[], cutflag: boolean = false): string | undefined {
   if (copyList.length === 0) return;
+  const prevLastSelected = simulationArea.lastSelected;
+  let lastSelectedType: string | undefined;
+  let lastSelectedIndex = -1;
+  const isLastSelectedRoot = prevLastSelected === globalScope.root;
+  const isLastSelectedCut = cutflag && copyList.includes(prevLastSelected);
+
+  if (prevLastSelected && !isLastSelectedRoot && !isLastSelectedCut) {
+    if (prevLastSelected.objectType === "Node" || prevLastSelected.objectType === "allNodes") {
+      lastSelectedType = "allNodes";
+      lastSelectedIndex = globalScope.allNodes.indexOf(prevLastSelected);
+    } else if (prevLastSelected.objectType === "Wire") {
+      lastSelectedType = "wires";
+      lastSelectedIndex = globalScope.wires.indexOf(prevLastSelected);
+    } else if (
+      prevLastSelected.objectType &&
+      Array.isArray(globalScope[prevLastSelected.objectType])
+    ) {
+      lastSelectedType = prevLastSelected.objectType;
+      lastSelectedIndex = globalScope[lastSelectedType].indexOf(prevLastSelected);
+    }
+  }
+
   const tempScope = new Scope(globalScope.name, globalScope.id);
   const oldOx = globalScope.ox;
   const oldOy = globalScope.oy;
@@ -223,6 +245,19 @@ export function copy(copyList: any[], cutflag: boolean = false): string | undefi
 
   loadScope(tempScope, d);
   scopeList[tempScope.id] = tempScope;
+
+  let remappedLastSelected: any = prevLastSelected;
+  if (prevLastSelected) {
+    if (isLastSelectedCut) {
+      remappedLastSelected = undefined;
+    } else if (isLastSelectedRoot) {
+      remappedLastSelected = tempScope.root;
+    } else if (lastSelectedType && lastSelectedIndex !== -1) {
+      remappedLastSelected = tempScope[lastSelectedType]?.[lastSelectedIndex];
+    } else {
+      remappedLastSelected = undefined;
+    }
+  }
 
   if (cutflag) {
     for (let i = 0; i < copyList.length; i++) {
@@ -296,6 +331,9 @@ export function copy(copyList: any[], cutflag: boolean = false): string | undefi
   simulationArea.copyList = [];
   updateSimulationSet(true);
   globalScope = tempScope;
+  if (prevLastSelected) {
+    simulationArea.lastSelected = remappedLastSelected;
+  }
   scheduleUpdate();
   globalScope.ox = oldOx;
   globalScope.oy = oldOy;
