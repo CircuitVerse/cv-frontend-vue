@@ -106,7 +106,9 @@ export default class Text extends CircuitElement {
                 this.setLabel(this.label + '\n')
             }
         }
-        $('[name=setLabel]').val(this.label)
+        document.querySelectorAll('[name="setLabel"]').forEach((field) => {
+            field.value = this.label
+        })
     }
 
     /**

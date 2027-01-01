@@ -9,6 +9,7 @@ import ALU from '../src/modules/ALU';
 import verilogMultiplier from '../src/modules/verilogMultiplier';
 import verilogPower from '../src/modules/verilogPower';
 import Scope, { scopeList } from '../src/circuit';
+import TextElement from '../src/modules/Text';
 import Input from '../src/modules/Input';
 import { simulationArea } from '../src/simulationArea';
 import { createPinia, setActivePinia } from 'pinia';
@@ -84,6 +85,29 @@ describe('Simulator Misc-Elements Testing', () => {
 
     test('load circuitData', () => {
         expect(() => load(circuitData)).not.toThrow();
+    });
+
+    test('Text editing keeps the properties field in sync without jQuery', () => {
+        const context = simulationArea.context;
+        const field = document.createElement('textarea');
+        field.name = 'setLabel';
+        document.body.appendChild(field);
+        const jquery = window.$;
+        try {
+            simulationArea.context = { measureText: () => ({ width: 10 }) };
+            const text = new TextElement(0, 0, new Scope('TextEditing'), 'A');
+            window.$ = undefined;
+            text.keyDown('Enter');
+            text.keyDown('B');
+            expect(field.value).toBe('A\nB');
+            field.remove();
+            text.keyDown('Backspace');
+            expect(text.label).toBe('A\n');
+        } finally {
+            simulationArea.context = context;
+            window.$ = jquery;
+            field.remove();
+        }
     });
 
     test('ALU working', () => {
