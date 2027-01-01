@@ -126,6 +126,8 @@ export default class SubCircuit extends CircuitElement implements ICircuitElemen
           scope.allNodes[savedData.outputNodes[i]].deleted = true;
         }
       }
+      // Remove the rejected instance so it isn't left hidden in the scope
+      this.scope.SubCircuit = this.scope.SubCircuit.filter((x) => x !== this);
       return;
     }
 
