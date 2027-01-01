@@ -25,7 +25,7 @@ function selectionToCopy() {
   const lastSelected = simulationArea.lastSelected;
   if (
     lastSelected &&
-    lastSelected !== (simulationArea as unknown as { root?: unknown }).root &&
+    lastSelected !== globalScope.root &&
     !simulationArea.copyList.includes(lastSelected)
   ) {
     simulationArea.copyList.push(lastSelected);
@@ -34,9 +34,9 @@ function selectionToCopy() {
 }
 
 function writeClipboard(e: ClipboardEvent, text: string | undefined): void {
-  localStorage.setItem("clipboardData", text as string);
   e.preventDefault();
   if (text == undefined) return;
+  localStorage.setItem("clipboardData", text);
   if (isIe) {
     (window as LegacyClipboardWindow).clipboardData?.setData("Text", text);
   } else {

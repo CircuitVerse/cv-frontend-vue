@@ -650,7 +650,7 @@ export default function startListeners() {
                 simulationArea.multipleObjectSelections.slice()
             if (
                 simulationArea.lastSelected &&
-                simulationArea.lastSelected !== simulationArea.root &&
+                simulationArea.lastSelected !== globalScope.root &&
                 !simulationArea.copyList.includes(simulationArea.lastSelected)
             ) {
                 simulationArea.copyList.push(simulationArea.lastSelected)
@@ -660,9 +660,9 @@ export default function startListeners() {
 
             // Updated restricted elements
             updateRestrictedElementsInScope()
-            localStorage.setItem('clipboardData', textToPutOnClipboard)
             e.preventDefault()
             if (textToPutOnClipboard == undefined) return
+            localStorage.setItem('clipboardData', textToPutOnClipboard)
             if (isIe) {
                 window.clipboardData.setData('Text', textToPutOnClipboard)
             } else {
@@ -681,7 +681,7 @@ export default function startListeners() {
                 simulationArea.multipleObjectSelections.slice()
             if (
                 simulationArea.lastSelected &&
-                simulationArea.lastSelected !== simulationArea.root &&
+                simulationArea.lastSelected !== globalScope.root &&
                 !simulationArea.copyList.includes(simulationArea.lastSelected)
             ) {
                 simulationArea.copyList.push(simulationArea.lastSelected)
@@ -691,9 +691,9 @@ export default function startListeners() {
 
             // Updated restricted elements
             updateRestrictedElementsInScope()
-            localStorage.setItem('clipboardData', textToPutOnClipboard)
             e.preventDefault()
             if (textToPutOnClipboard == undefined) return
+            localStorage.setItem('clipboardData', textToPutOnClipboard)
             if (isIe) {
                 window.clipboardData.setData('Text', textToPutOnClipboard)
             } else {
