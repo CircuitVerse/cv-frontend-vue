@@ -30,7 +30,7 @@
                 <v-btn class="messageBtn exportBtn" block @click="onDownload()">
                     {{ $t('simulator.export.download_btn') }}
                 </v-btn>
-                <v-btn class="messageBtn exportBtn" block @click="onCopy()">
+                <v-btn class="messageBtn exportBtn" block :disabled="!previewCode" @click="onCopy()">
                     {{ $t('simulator.export.copy_btn') }}
                 </v-btn>
             </v-card-actions>
@@ -51,6 +51,7 @@ export function ExportProject() {
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useState } from '#/store/SimulatorStore/state'
+import { useActions } from '#/store/SimulatorStore/actions'
 import { useProjectStore } from '#/store/projectStore'
 import { canonicaliseProject } from '#/simulator/src/data/canonical'
 import { copyToClipboard, downloadFile, showMessage } from '#/simulator/src/utils'
@@ -106,8 +107,11 @@ function onDownload() {
 }
 
 function onCopy() {
-    if (exportError.value) return
-    copyToClipboard(previewCode.value)
+    if (exportError.value || !previewCode.value) return
+    if (!copyToClipboard(previewCode.value)) {
+        useActions().showMessage(t('simulator.export.copy_error'), 'error')
+        return
+    }
     showMessage(t('simulator.export.copy_success'))
     SimulatorState.dialogBox.export_project_dialog = false
 }

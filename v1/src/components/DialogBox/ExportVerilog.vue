@@ -45,6 +45,7 @@
 <script lang="ts" setup>
 import { onMounted, ref } from 'vue'
 import { useState } from '#/store/SimulatorStore/state'
+import { useActions } from '#/store/SimulatorStore/actions'
 const SimulatorState = useState()
 import Codemirror from 'codemirror-editor-vue3'
 
@@ -86,7 +87,10 @@ function downloadVerilog() {
     SimulatorState.dialogBox.exportverilog_dialog = false
 }
 function copyClipboard() {
-    copyToClipboard(code.value)
+    if (!copyToClipboard(code.value)) {
+        useActions().showMessage('Failed to copy code to clipboard', 'error')
+        return
+    }
     showMessage('Code has been copied')
     SimulatorState.dialogBox.exportverilog_dialog = false
 }
