@@ -177,6 +177,21 @@ describe("ALU Verilog export", () => {
       delete scopeList[scope.id];
     }
   });
+    it("compares 32-bit operands as unsigned", () => {
+    const scope = new Scope("AluCompare");
+    scopeList[scope.id] = scope;
+
+    try {
+      const alu = new ALU(100, 100, scope, "RIGHT", 32);
+      alu.inp1.value = -1; // 0xFFFFFFFF from a bitwise operator
+      alu.inp2.value = 1;
+      alu.controlSignalInput.value = 7;
+      alu.resolve();
+      expect(alu.output.value).toBe(0);
+    } finally {
+      delete scopeList[scope.id];
+    }
+  });
   // [ctrl, a, b, result, carry]
   it.each([
     [

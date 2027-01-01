@@ -177,7 +177,7 @@ export default class ALU extends CircuitElement {
             simulationArea.simulationQueue.add(this.carryOut)
         } else if (this.controlSignalInput.value === 7) {
             this.message = 'A<B'
-            if (this.inp1.value < this.inp2.value) {
+            if ((this.inp1.value >>> 0) < (this.inp2.value >>> 0)) {
                 this.output.value = 1
             } else {
                 this.output.value = 0
