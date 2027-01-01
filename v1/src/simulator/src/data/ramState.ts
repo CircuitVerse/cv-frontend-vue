@@ -526,7 +526,7 @@ export function restoreRamStateOnUndo(originalScope: Scope, rebuiltScope: Scope)
   const currentIds = snapshotIds(originalScope, state.snapshots);
   // Keep live retained state in the history map so branches that remove an
   // instance and later redo it still have the state of its absent elements.
-  collectSubInstanceStates(originalScope, state.subInstanceStates);
+  collectSubInstanceStates(originalScope, state.subInstanceStates, state.snapshots);
 
   const targetIndex = originalScope.backups.length - 2;
   const targetIds = targetIndex >= 0 ? state.backupIds[targetIndex] : undefined;
@@ -551,7 +551,7 @@ export function restoreRamStateOnUndo(originalScope: Scope, rebuiltScope: Scope)
 export function restoreRamStateOnRedo(originalScope: Scope, rebuiltScope: Scope): void {
   const state = getOrCreateScopeHistory(originalScope);
   const currentIds = snapshotIds(originalScope, state.snapshots);
-  collectSubInstanceStates(originalScope, state.subInstanceStates);
+  collectSubInstanceStates(originalScope, state.subInstanceStates, state.snapshots);
 
   const targetIds =
     state.historyIds.length > 0 ? state.historyIds[state.historyIds.length - 1] : undefined;
@@ -577,7 +577,7 @@ export function restoreRamStateOnRedo(originalScope: Scope, rebuiltScope: Scope)
 export function preserveRamStateAcrossClone(sourceScope: Scope, clonedScope: Scope): void {
   const state = getOrCreateScopeHistory(sourceScope);
   const ids = snapshotIds(sourceScope, state.snapshots);
-  collectSubInstanceStates(sourceScope, state.subInstanceStates);
+  collectSubInstanceStates(sourceScope, state.subInstanceStates, state.snapshots);
   restoreRamsFromIds(
     clonedScope,
     ids,
