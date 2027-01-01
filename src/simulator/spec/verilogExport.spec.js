@@ -11,6 +11,7 @@ import LSB from '../src/modules/LSB';
 import MSB from '../src/modules/MSB';
 import Counter from '../src/modules/Counter';
 import BitSelector from '../src/modules/BitSelector';
+import TwoComplement from '../src/modules/TwoComplement';
 import Scope, { scopeList } from '../src/circuit';
 import { runYosys } from '@yowasp/yosys';
 import { yosys2digitaljs } from 'yosys2digitaljs/core';
@@ -201,6 +202,26 @@ function exportNotGate(label) {
         const output = new Output(200, 100, scope, 'LEFT', 4);
         output.label = 'y';
         not.output1.connect(output.inp1);
+
+        return verilog.exportVerilog(scope);
+    } finally {
+        delete scopeList[scope.id];
+    }
+}
+
+function exportTwoComplement(label) {
+    const scope = new Scope('TwosExport');
+    scopeList[scope.id] = scope;
+
+    try {
+        const element = new TwoComplement(100, 100, scope, 'RIGHT', 4);
+        element.label = label;
+        const input = new Input(0, 100, scope, 'RIGHT', 4);
+        input.label = 'a';
+        input.output1.connect(element.inp1);
+        const output = new Output(200, 100, scope, 'LEFT', 4);
+        output.label = 'y';
+        element.output1.connect(output.inp1);
 
         return verilog.exportVerilog(scope);
     } finally {
@@ -574,6 +595,21 @@ endmodule
             expect(logs).toContain('SUCCESS!');
         }, 60000);
     });
+
+    test.each(['', 'neg-1'])('compiles and proves TwoComplement exports with label "%s"', async (label) => {
+        const code = exportTwoComplement(label);
+        const proof = `
+module check(input [3:0] a, output ok);
+    wire [3:0] y;
+    TwosExport dut(.a(a), .y(y));
+    assign ok = (y == -a);
+endmodule
+`;
+        const logs = await checkVerilog(code + proof,
+            'prep -top check; flatten; sat -verify -prove ok 1');
+
+        expect(logs).toContain('SUCCESS!');
+    }, 60000);
 
     describe('BitSelector index bounds', () => {
         test.each([
