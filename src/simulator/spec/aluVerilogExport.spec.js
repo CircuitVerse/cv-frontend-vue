@@ -157,7 +157,26 @@ describe("ALU Verilog export", () => {
   it("leaves an unconnected carry port empty", () => {
     expect(exportALU(4, { connectCarry: false })).toContain(".carryOut()");
   });
+  it("clears both outputs for the unused control 3", () => {
+    const scope = new Scope("AluReserved");
+    scopeList[scope.id] = scope;
 
+    try {
+      const alu = new ALU(100, 100, scope, "RIGHT", 4);
+      alu.inp1.value = 9;
+      alu.inp2.value = 8;
+
+      alu.controlSignalInput.value = 2;
+      alu.resolve();
+      expect([alu.output.value, alu.carryOut.value]).toEqual([1, 1]);
+
+      alu.controlSignalInput.value = 3;
+      alu.resolve();
+      expect([alu.output.value, alu.carryOut.value]).toEqual([0, 0]);
+    } finally {
+      delete scopeList[scope.id];
+    }
+  });
   // [ctrl, a, b, result, carry]
   it.each([
     [

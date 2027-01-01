@@ -150,6 +150,10 @@ export default class ALU extends CircuitElement {
             this.message = 'A+B'
         } else if (this.controlSignalInput.value === 3) {
             this.message = 'ALU'
+            this.output.value = 0
+            simulationArea.simulationQueue.add(this.output)
+            this.carryOut.value = 0
+            simulationArea.simulationQueue.add(this.carryOut)
         } else if (this.controlSignalInput.value === 4) {
             this.message = 'A&~B'
             this.output.value = this.inp1.value & this.flipBits(this.inp2.value)
