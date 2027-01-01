@@ -4,6 +4,7 @@ import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
 import { errorDetectedGet, errorDetectedSet, forceResetNodesSet } from "../engine";
+import { restoreRamStateOnUndo } from "./ramState";
 
 // Declare global variables
 declare let globalScope: Scope;
@@ -35,6 +36,7 @@ export default function undo(scope: Scope = globalScope): void {
     return;
   }
 
+  restoreRamStateOnUndo(scope, tempScope);
   const undoData = popLastBackup(scope)!;
   scope.history.push(undoData);
 

@@ -9,6 +9,7 @@ import {
   forceResetNodesSet,
 } from "./engine";
 import { backUp } from "./data/backupCircuit";
+import { preserveRamStateAcrossClone } from "./data/ramState";
 import { getNextPosition } from "./modules";
 import { generateId } from "./utils";
 import { simulationArea } from "./simulationArea";
@@ -137,6 +138,7 @@ export function cut(copyList: any[]): string | undefined {
   const oldScale = globalScope.scale;
   const d = backUp(globalScope);
   loadScope(tempScope, d);
+  preserveRamStateAcrossClone(globalScope, tempScope);
   scopeList[tempScope.id] = tempScope;
 
   for (let i = 0; i < copyList.length; i++) {
@@ -223,6 +225,7 @@ export function copy(copyList: any[], cutflag: boolean = false): string | undefi
   const oldTestbenchData = globalScope.testbenchData;
 
   loadScope(tempScope, d);
+  preserveRamStateAcrossClone(globalScope, tempScope);
   scopeList[tempScope.id] = tempScope;
 
   if (cutflag) {
