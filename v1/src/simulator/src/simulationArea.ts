@@ -2,6 +2,7 @@ import { ref } from "vue";
 import { EventQueue } from "./eventQueue";
 import { SimulationArea } from "./interface/simulationArea";
 import { clockTick } from "./utils";
+import ContentionPendingData from "./contention";
 
 export const clockTime = ref(500);
 
@@ -41,6 +42,7 @@ const simulationArea: SimulationArea = {
   mouseDown: false,
   ClockInterval: null,
   touch: false,
+  contentionPending: new ContentionPendingData(),
 
   timer() {
     const _clickTimer = setTimeout(() => {
