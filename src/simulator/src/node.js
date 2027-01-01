@@ -289,11 +289,95 @@ export default class Node {
      */
     refresh() {
         this.updateRotation()
-        for (var i = 0; i < this.connections.length; i++) {
-            this.connections[i].connections = this.connections[i].connections.filter(x => x !== this)
-        }
         this.scope.timeStamp = new Date().getTime()
+        if (this.type != NODE_INTERMEDIATE && this.connections.length > 0) {
+            this.rerouteConnections()
+        }
+    }
+
+    rerouteConnections() {
+        const STUB = 10
+        const root = this.scope.root
+
+        const targets = []
+        const corners = []
+        for (const first of this.connections.slice()) {
+            let prev = this
+            let cur = first
+            let guard = 0
+            while (
+                cur.type == NODE_INTERMEDIATE &&
+                cur.connections.length == 2 &&
+                guard++ < 1000
+            ) {
+                corners.push(cur)
+                const next = cur.connections.find(x => x !== prev)
+                prev = cur
+                cur = next
+            }
+            if (cur !== this && !targets.includes(cur)) targets.push(cur)
+        }
+        for (const c of corners) c.delete()
+        for (const n of this.connections.slice()) {
+            n.connections = n.connections.filter(x => x !== this)
+        }
         this.connections = []
+        for (const t of targets) t.connections = t.connections.filter(x => x !== this)
+
+        let ox = 0
+        let oy = 0
+        if (Math.abs(this.x) >= Math.abs(this.y) && this.x !== 0) {
+            ox = Math.sign(this.x)
+        } else if (this.y !== 0) {
+            oy = Math.sign(this.y)
+        } else {
+            ox = 1
+        }
+        const px = this.absX()
+        const py = this.absY()
+        const cx = this.parent.x
+        const cy = this.parent.y
+        const R =
+            Math.max(
+                this.parent.leftDimensionX || 0,
+                this.parent.rightDimensionX || 0,
+                this.parent.upDimensionY || 0,
+                this.parent.downDimensionY || 0
+            ) || 10
+
+        const mk = (x, y) =>
+            new Node(x, y, NODE_INTERMEDIATE, root, this.bitWidth)
+        const stub = mk(px + ox * STUB, py + oy * STUB)
+        this.connect(stub)
+
+        for (const t of targets) {
+            const tx = t.absX()
+            const ty = t.absY()
+            const behind = (tx - px) * ox + (ty - py) * oy < 0
+            const pts = []
+            if (ox !== 0) {
+                if (behind && Math.abs(ty - cy) <= R) {
+                    const yDet = cy + (ty >= cy ? 1 : -1) * (R + STUB)
+                    pts.push([stub.x, yDet], [tx, yDet])
+                } else if (ty !== stub.y) {
+                    pts.push([stub.x, ty])
+                }
+            } else if (behind && Math.abs(tx - cx) <= R) {
+                const xDet = cx + (tx >= cx ? 1 : -1) * (R + STUB)
+                pts.push([xDet, stub.y], [xDet, ty])
+            } else if (tx !== stub.x) {
+                pts.push([tx, stub.y])
+            }
+            let prev = stub
+            for (const [x, y] of pts) {
+                if ((x === prev.x && y === prev.y) || (x === tx && y === ty)) continue
+                const w = mk(x, y)
+                prev.connect(w)
+                prev = w
+            }
+            prev.connect(t)
+        }
+        wireToBeCheckedSet(1)
     }
 
     /**
