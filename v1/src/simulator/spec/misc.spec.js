@@ -8,6 +8,7 @@ import Adder from '../src/modules/Adder';
 import ALU from '../src/modules/ALU';
 import verilogMultiplier from '../src/modules/verilogMultiplier';
 import verilogPower from '../src/modules/verilogPower';
+import verilogDivider from '../src/modules/verilogDivider';
 import Scope, { scopeList } from '../src/circuit';
 import Input from '../src/modules/Input';
 import { simulationArea } from '../src/simulationArea';
@@ -239,6 +240,25 @@ describe('Simulator Misc-Elements Testing', () => {
         expect(splitter.bitWidth).toBe(8);
         expect(splitter.inp1.bitWidth).toBe(8);
         expect(splitter.outputs.map((node) => node.bitWidth)).toEqual([1, 3]);
+    });
+
+    describe('Verilog divider configuration', () => {
+        test('places quotient and remainder at distinct positions', () => {
+            const divider = new verilogDivider(100, 100, new Scope('DividerPins'), 'RIGHT', 4, 4);
+
+            expect(divider.quotient.lefty).not.toBe(divider.remainder.lefty);
+        });
+
+        test('preserves output bit width when input bit width changes', () => {
+            const divider = new verilogDivider(100, 100, new Scope('DividerWidth'), 'RIGHT', 4, 4);
+
+            divider.newBitWidth(8);
+
+            expect(divider.inpA.bitWidth).toBe(8);
+            expect(divider.inpB.bitWidth).toBe(8);
+            expect(divider.quotient.bitWidth).toBe(4);
+            expect(divider.remainder.bitWidth).toBe(4);
+        });
     });
 
     describe('Verilog multiplier precision', () => {
