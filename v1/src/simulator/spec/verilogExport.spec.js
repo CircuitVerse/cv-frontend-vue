@@ -464,6 +464,57 @@ endmodule`;
         }
     });
 
+    test('sign-extends compiled signed operands in arithmetic and equality', async () => {
+        const source = `module signed_math(
+    input signed [3:0] a, input signed [2:0] b, input [3:0] c,
+    output signed [4:0] sum, output signed [4:0] diff, output signed [6:0] product,
+    output signed [4:0] negated, output eq, output ne,
+    output [4:0] mixedSum, output [4:0] unsignedNegated
+);
+    assign sum = a + b;
+    assign diff = a - b;
+    assign product = a * b;
+    assign negated = -a;
+    assign eq = a == b;
+    assign ne = a != b;
+    assign mixedSum = a + c;
+    assign unsignedNegated = -c;
+endmodule`;
+        const files = await runYosys([
+            '-p', 'read_verilog input.v; setattr -mod -unset top; hierarchy -auto-top; proc; opt; memory -nomap; wreduce -memx; opt -full; write_json output.json',
+        ], { 'input.v': source }, { stdout: () => { }, stderr: () => { } });
+        const circuit = yosys2digitaljs(JSON.parse(files['output.json']));
+        const previousScope = global.globalScope;
+        const scope = new Scope('CompiledSignedMath');
+        scopeList[scope.id] = scope;
+        global.globalScope = scope;
+
+        try {
+            YosysJSON2CV(circuit, scope, 'signed_math', {}, true);
+            const input = (label) => scope.Input.find((element) => element.label === label);
+            const output = (label) => scope.Output.find((element) => element.label === label).inp1.value;
+
+            for (const [a, b] of [[3, 2], [4, -4], [-4, -4], [-8, 3], [-8, -4], [7, -1], [-1, 0]]) {
+                input('a').state = a & 0b1111;
+                input('b').state = b & 0b111;
+                play(scope, true);
+                expect([a, b, output('sum'), output('diff'), output('product'), output('negated'), output('eq'), output('ne')])
+                    .toEqual([a, b, (a + b) & 0b11111, (a - b) & 0b11111, (a * b) & 0b1111111, -a & 0b11111, +(a === b), +(a !== b)]);
+            }
+
+            // One unsigned operand makes the operation unsigned.
+            input('a').state = 0b0100;
+            input('c').state = 0b1000;
+            play(scope, true);
+            expect([output('mixedSum'), output('unsignedNegated')]).toEqual([4 + 8, 32 - 8]);
+
+            expect(verilog.exportVerilog(scope)).not.toContain('{,');
+        } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+        }
+    }, 60000);
+
     test('imported signed comparison updates when an input changes sign', () => {
         const previousScope = global.globalScope;
         const scope = new Scope('SignedComparisonUpdate');

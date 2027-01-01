@@ -94,10 +94,14 @@ export default class Adder extends CircuitElement {
 
     generateVerilog() {
         let verilogCode = ''
+        // An unconnected carry has no label, and `{, sum}` is invalid Verilog.
+        const result = this.carryOut.verilogLabel
+            ? `{${this.carryOut.verilogLabel}, ${this.sum.verilogLabel}}`
+            : this.sum.verilogLabel
         if (this.carryIn.verilogLabel) {
-            verilogCode += `assign {${this.carryOut.verilogLabel}, ${this.sum.verilogLabel}} = ${this.inpA.verilogLabel} + ${this.inpB.verilogLabel} + ${this.carryIn.verilogLabel};\n`
+            verilogCode += `assign ${result} = ${this.inpA.verilogLabel} + ${this.inpB.verilogLabel} + ${this.carryIn.verilogLabel};\n`
         } else {
-            verilogCode += `assign {${this.carryOut.verilogLabel}, ${this.sum.verilogLabel}} = ${this.inpA.verilogLabel} + ${this.inpB.verilogLabel};\n`
+            verilogCode += `assign ${result} = ${this.inpA.verilogLabel} + ${this.inpB.verilogLabel};\n`
         }
         return verilogCode
     }
