@@ -1,23 +1,28 @@
 <template>
     <ModuleProperty
-        v-if="!propertiesPanelStore.inLayoutMode"
+        v-if="!propertiesPanelStore.inLayoutMode || showElementProps"
         :panel-body-data="toRaw(propertiesPanelStore.propertiesPanelObj)"
         :panel-type="propertiesPanelStore.panelType"
         :panel-body-header="propertiesPanelStore.panelBodyHeader"
     />
-    <LayoutProperty v-else />
+    <LayoutProperty v-if="propertiesPanelStore.inLayoutMode" v-show="!showElementProps" />
 </template>
 
 <script lang="ts" setup>
 import ModuleProperty from '#/components/Panels/PropertiesPanel/ModuleProperty/ModuleProperty.vue'
 import LayoutProperty from '#/components/Panels/PropertiesPanel/LayoutProperty/LayoutProperty.vue'
-import { toRaw, onMounted, onUnmounted, watch } from 'vue'
+import { computed, toRaw, onMounted, onUnmounted, watch } from 'vue'
 import { showPropertiesPanel } from './PropertiesPanel';
 import { usePropertiesPanelStore } from '#/store/propertiesPanelStore';
-import { setupPanelListeners } from '#/simulator/src/ux'
 import { simulationArea } from '#/simulator/src/simulationArea'
 
 const propertiesPanelStore = usePropertiesPanelStore();
+const showElementProps = computed(
+    () =>
+        propertiesPanelStore.inLayoutMode &&
+        propertiesPanelStore.panelType === 3 &&
+        !!propertiesPanelStore.propertiesPanelObj?.canShowInSubcircuit
+)
 
 // The simulator mutates simulationArea.lastSelected imperatively (non-reactive),
 // so we still need periodic sync. We use a minimal requestAnimationFrame loop
@@ -30,7 +35,6 @@ function rafLoop() {
 }
 
 onMounted(() => {
-    setupPanelListeners('#moduleProperty')
     rafId = requestAnimationFrame(rafLoop)
 })
 

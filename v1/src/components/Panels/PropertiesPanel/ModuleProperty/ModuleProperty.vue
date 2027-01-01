@@ -32,6 +32,7 @@ import ProjectProperty from '#/components/Panels/PropertiesPanel/ModuleProperty/
 import SubcircuitProperty from '#/components/Panels/PropertiesPanel/ModuleProperty/SubcircuitProperty/SubcircuitProperty.vue'
 import { ref, toRefs } from 'vue'
 import { onMounted } from 'vue'
+import { setupPanelListeners } from '#/simulator/src/ux'
 
 const props = defineProps({
     panelBodyData: { type: Object, default: undefined },
@@ -40,4 +41,7 @@ const props = defineProps({
 })
 
 const { panelBodyData, panelType, panelBodyHeader } = toRefs(props)
+onMounted(() => {
+    setupPanelListeners('#moduleProperty')
+})
 </script>

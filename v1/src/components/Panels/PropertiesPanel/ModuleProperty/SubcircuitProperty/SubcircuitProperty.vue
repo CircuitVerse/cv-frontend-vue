@@ -15,7 +15,7 @@
                 :property-input-id="value.name"
             />
             <p v-if="value.type === 'text'">
-                <span>{{ value.name }}:</span>
+                <span>{{ value.name }}</span>
                 <input
                     class="objectPropertyAttribute"
                     type="text"
@@ -26,12 +26,13 @@
                 />
             </p>
             <p v-if="value.type === 'checkbox'">
-                <span>value.name </span>
+                <span>{{value.name}} </span>
                 <label class="switch">
                     <input
                         type="checkbox"
                         class="objectPropertyAttributeChecked"
                         :name="value.func"
+                        :checked="obj.subcircuitMetadata.showLabelInSubcircuit"
                     />
                     <span class="slider"></span>
                 </label>
@@ -40,8 +41,7 @@
         <DropdownSelect
             v-if="
                 obj.subcircuitMutableProperties &&
-                !obj.labelDirectionFixed &&
-                !obj.subcircuitMetadata.labelDirection
+                !obj.labelDirectionFixed
             "
             :dropdown-array="labelDirections"
             property-name="newLabelDirection"
@@ -55,6 +55,8 @@
 </template>
 
 <script lang="ts" setup>
+import InputGroups from '#/components/Panels/Shared/InputGroups.vue'
+import DropdownSelect from '#/components/Panels/Shared/DropdownSelect.vue'
 const props = defineProps({
     obj: { type: Object, default: undefined },
 })

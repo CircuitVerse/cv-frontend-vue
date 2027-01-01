@@ -17,7 +17,7 @@ export function showPropertiesPanel() {
   if (toRaw(propertiesPanelStore.propertiesPanelObj.value) == simulationArea.lastSelected) return;
   prevPropertyObjSet(simulationArea.lastSelected);
   propertiesPanelStore.propertiesPanelObj.value = simulationArea.lastSelected;
-  if (simulationArea.lastSelected && simulationArea.lastSelected.newElement) {
+  if (!propertiesPanelStore.inLayoutMode.value && simulationArea.lastSelected && simulationArea.lastSelected.newElement) {
     simulationArea.lastSelected.label = "";
   }
   // there are 3 types of panel body for Properties Panel
