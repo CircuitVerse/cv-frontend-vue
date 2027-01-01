@@ -4,6 +4,7 @@ import Scope, { scopeList } from "../circuit";
 import { loadScope } from "./load";
 import { updateRestrictedElementsInScope } from "../restrictedElementDiv";
 import { errorDetectedGet, errorDetectedSet, forceResetNodesSet } from "../engine";
+import { captureRamState, restoreRamState } from "./ramState";
 
 // Extend the Scope type to include missing properties
 interface ExtendedScope extends Scope {
@@ -36,6 +37,7 @@ export default function redo(scope: ExtendedScope = globalScope): void {
   const backupOx: number = globalScope.ox;
   const backupOy: number = globalScope.oy;
   const backupScale: number = globalScope.scale;
+  const ramState = captureRamState(scope);
 
   // Reset the view position
   globalScope.ox = 0;
@@ -61,6 +63,8 @@ export default function redo(scope: ExtendedScope = globalScope): void {
     globalScope.oy = backupOy;
     loading = false;
   }
+
+  restoreRamState(tempScope, ramState);
 
   scope.history.pop();
   scope.backups.push(redoData);
