@@ -302,7 +302,6 @@ export default class Node {
         const STUB = 10
         const root = this.scope.root
 
-        // Drop the old route: walk through plain corner nodes to the real end points
         const targets = []
         const corners = []
         for (const first of this.connections.slice()) {
@@ -328,7 +327,6 @@ export default class Node {
         this.connections = []
         for (const t of targets) t.connections = t.connections.filter(x => x !== this)
 
-        // Direction the pin faces, away from the center of its parent
         let ox = 0
         let oy = 0
         if (Math.abs(this.x) >= Math.abs(this.y) && this.x !== 0) {
