@@ -126,10 +126,7 @@ function addDropFile(e: DragEvent) {
 function ValidateData(fileData: string) {
     try {
         const parsedFileDate = JSON.parse(fileData)
-        if (
-            JSON.stringify(Object.keys(parsedFileDate)) !==
-            JSON.stringify(JSONSchema)
-        )
+        if (!JSONSchema.every((key) => Object.keys(parsedFileDate).includes(key)))
             throw new Error('Invalid JSON data')
         parsedFileDate.scopes.forEach((scope: object) => {
             const keys = Object.keys(scope) // get scope keys
