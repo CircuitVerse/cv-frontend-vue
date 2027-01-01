@@ -84,6 +84,10 @@ function loadModule(data, scope) {
             }
         }
     }
+    // Legacy matrix saves can restore zero-bit address nodes after construction.
+    if (obj.objectType === 'RGBLedMatrix') {
+        obj.updateAddressPinWidths()
+    }
     if (data.subcircuitMetadata)
         obj.subcircuitMetadata = data['subcircuitMetadata']
 }
