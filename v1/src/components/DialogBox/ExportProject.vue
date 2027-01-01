@@ -52,6 +52,7 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useState } from '#/store/SimulatorStore/state'
 import { useProjectStore } from '#/store/projectStore'
+import { useActions } from '#/store/SimulatorStore/actions'
 import { canonicaliseProject } from '#/simulator/src/data/canonical'
 import { copyToClipboard, downloadFile, showMessage } from '#/simulator/src/utils'
 import { scopeList } from '#/simulator/src/circuit'
@@ -107,7 +108,10 @@ function onDownload() {
 
 function onCopy() {
     if (exportError.value) return
-    copyToClipboard(previewCode.value)
+    if (!copyToClipboard(previewCode.value)) {
+        useActions().showMessage(t('simulator.export.copy_error'), 'error')
+        return
+    }
     showMessage(t('simulator.export.copy_success'))
     SimulatorState.dialogBox.export_project_dialog = false
 }
