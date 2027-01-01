@@ -1,4 +1,5 @@
 import { EventQueue } from "../eventQueue";
+import type ContentionPendingData from "../contention";
 import type { ICircuitElement } from "../types/circuitElement.types";
 import type Wire from "../wire";
 import type Node from "../node";
@@ -50,4 +51,5 @@ export interface SimulationArea {
   setup: () => void;
   changeClockTime: (t: number) => void;
   clear: () => void;
+  contentionPending: ContentionPendingData;
 }
