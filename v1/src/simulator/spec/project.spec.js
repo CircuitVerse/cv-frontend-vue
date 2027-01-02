@@ -20,7 +20,7 @@ import { setup } from '../src/setup';
 import { scopeList } from '../src/circuit';
 import * as utils from '../src/utils';
 import load from '../src/data/load';
-import { getProjectName, setProjectName } from '../src/data/save';
+import save, { getProjectName, setProjectName } from '../src/data/save';
 import {
     openOffline,
     recoverProject,
@@ -374,6 +374,101 @@ describe('project recovery and offline persistence (v1)', () => {
             expect(parsed.name).toBe('Updated Offline Name');
             const mainScope = parsed.scopes.find((s) => s.id === globalScope.id);
             expect(mainScope.Input[0].customData.values.state).toBe(updatedState);
+        });
+    });
+
+    describe('save', () => {
+        test('stores a JSON-parseable recover_login payload for logged-out guests', async () => {
+            load(gatesCircuitData);
+            setProjectName('B2 Guest Save Circuit');
+
+            const previousIsUserLoggedIn = window.isUserLoggedIn;
+            const previousLogixProjectId = window.logixProjectId;
+            window.isUserLoggedIn = false;
+            window.logixProjectId = 0;
+
+            const createdLoadingIcon = !document.querySelector('.loadingIcon');
+            if (createdLoadingIcon) {
+                const icon = document.createElement('div');
+                icon.className = 'loadingIcon';
+                document.body.appendChild(icon);
+            }
+
+            const createdTabsBar = !document.getElementById('tabsBar');
+            if (createdTabsBar) {
+                const bar = document.createElement('div');
+                bar.id = 'tabsBar';
+                const tab = document.createElement('div');
+                tab.id = String(globalScope.id);
+                bar.appendChild(tab);
+                document.body.appendChild(bar);
+            }
+
+            confirmOptionMock.mockResolvedValueOnce(false);
+
+            try {
+                await save();
+
+                const raw = localStorage.getItem('recover_login');
+                expect(raw).not.toBeNull();
+
+                const parsed = JSON.parse(raw);
+
+                expect(confirmOptionMock).toHaveBeenCalledWith(
+                    'You have to login to save the project, you will be redirected to the login page.'
+                );
+                expect(parsed.name).toBe('B2 Guest Save Circuit');
+                expect(parsed.simulatorVersion).toBe('v1');
+                expect(parsed.focussedCircuit).toBe(globalScope.id);
+                expect(Array.isArray(parsed.scopes)).toBe(true);
+                expect(parsed.scopes).toHaveLength(Object.keys(scopeList).length);
+
+                const mainScope = parsed.scopes.find(
+                    (scope) => scope.id === parsed.focussedCircuit
+                );
+                expect(mainScope).toBeDefined();
+                expect(mainScope.name).toBe('Main');
+                expect(mainScope.Input).toHaveLength(2);
+                expect(mainScope.AndGate).toHaveLength(1);
+                expect(mainScope.OrGate).toHaveLength(1);
+                expect(mainScope.Output).toHaveLength(7);
+                expect(mainScope.allNodes.length).toBeGreaterThan(0);
+                expect(
+                    mainScope.allNodes.every(
+                        (node) =>
+                            Array.isArray(node.connections) &&
+                            node.connections.every(
+                                (connection) =>
+                                    Number.isInteger(connection) &&
+                                    connection >= 0 &&
+                                    connection < mainScope.allNodes.length
+                            )
+                    )
+                ).toBe(true);
+                expect(
+                    mainScope.allNodes.some(
+                        (node) =>
+                            Array.isArray(node.connections) && node.connections.length > 0
+                    )
+                ).toBe(true);
+                const inputOutputNodes = mainScope.Input.map(
+                    (input) => mainScope.allNodes[input.customData?.nodes?.output1]
+                );
+                expect(inputOutputNodes).toHaveLength(2);
+                inputOutputNodes.forEach((node) => {
+                    expect(node).toBeDefined();
+                    expect(node.connections.length).toBeGreaterThan(0);
+                });
+            } finally {
+                window.isUserLoggedIn = previousIsUserLoggedIn;
+                window.logixProjectId = previousLogixProjectId;
+                if (createdLoadingIcon) {
+                    document.querySelector('.loadingIcon')?.remove();
+                }
+                if (createdTabsBar) {
+                    document.getElementById('tabsBar')?.remove();
+                }
+            }
         });
     });
 
