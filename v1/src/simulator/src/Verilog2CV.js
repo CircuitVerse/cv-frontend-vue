@@ -392,7 +392,9 @@ export default function generateVerilogCircuit(
                         })
                 }
             } else {
-                showError(error.message || 'Could not reach the synthesis server')
+                const message = error.message || 'Could not reach the synthesis server'
+                showError(message)
+                setVerilogOutput(message, 'error')
             }
         })
 }

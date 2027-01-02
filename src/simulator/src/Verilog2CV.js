@@ -314,11 +314,15 @@ export default function generateVerilogCircuit(
             if (error.status == 500) {
                 showError('Could not connect to Yosys');
                 setVerilogOutput('Could not connect to Yosys server', 'error');
-            } else {
+            } else if (error instanceof Response) {
                 showError('There is some issue with the code');
                 error.json().then((errorMessage) => {
                     setVerilogOutput(errorMessage.message, 'error');
                 });
+            } else {
+                const message = error.message || 'Could not reach the synthesis server';
+                showError(message);
+                setVerilogOutput(message, 'error');
             }
         });
 }

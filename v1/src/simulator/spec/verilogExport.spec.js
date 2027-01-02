@@ -15,7 +15,8 @@ import Scope, { scopeList } from '../src/circuit';
 import SubCircuit from '../src/subcircuit';
 import { runYosys } from '@yowasp/yosys';
 import { yosys2digitaljs } from 'yosys2digitaljs/core';
-import { YosysJSON2CV, replaceVerilogCircuit } from '../src/Verilog2CV';
+import generateVerilogCircuit, { YosysJSON2CV, replaceVerilogCircuit } from '../src/Verilog2CV';
+import { useSynthesisStore } from '#/store/synthesisStore';
 import { errorDetectedGet, errorDetectedSet, play } from '../src/engine';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
@@ -504,6 +505,28 @@ endmodule`;
             expect(scope.Input).toHaveLength(1);
             expect(scope.Input[0]).not.toBe(input);
         } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+        }
+    });
+
+    test('shows why a Verilog import could not be built', async () => {
+        const previousScope = global.globalScope;
+        const scope = new Scope('FailedImportMessage');
+        scopeList[scope.id] = scope;
+        global.globalScope = scope;
+        const devices = { a: { type: 'Unknown', net: 'a', bits: 1, label: 'a' } };
+        const fetchMock = vi.spyOn(global, 'fetch').mockResolvedValue({
+            ok: true,
+            json: async () => ({ devices, connectors: [], subcircuits: {} }),
+        });
+
+        try {
+            generateVerilogCircuit('module broken; endmodule', scope);
+            await vi.waitFor(() => expect(useSynthesisStore().messages.at(-1).type).toBe('error'));
+        } finally {
+            fetchMock.mockRestore();
+            errorDetectedSet(false);
             global.globalScope = previousScope;
             delete scopeList[scope.id];
         }
