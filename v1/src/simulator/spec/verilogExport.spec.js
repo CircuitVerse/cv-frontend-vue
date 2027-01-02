@@ -12,6 +12,7 @@ import MSB from '../src/modules/MSB';
 import Counter from '../src/modules/Counter';
 import BitSelector from '../src/modules/BitSelector';
 import Scope, { scopeList } from '../src/circuit';
+import SubCircuit from '../src/subcircuit';
 import { runYosys } from '@yowasp/yosys';
 import { yosys2digitaljs } from 'yosys2digitaljs/core';
 import { YosysJSON2CV, replaceVerilogCircuit } from '../src/Verilog2CV';
@@ -505,6 +506,65 @@ endmodule`;
         } finally {
             global.globalScope = previousScope;
             delete scopeList[scope.id];
+        }
+    });
+
+    test('keeps a subcircuit connected when its Verilog code is saved again', () => {
+        // y = gate(inputs)
+        const netlist = (type, inputs) => ({
+            devices: {
+                ...Object.fromEntries(inputs.map((net, order) => [net, { type: 'Input', net, order, bits: 1, label: net }])),
+                gate: { type, label: 'gate', bits: 1, inputs: 2 },
+                y: { type: 'Output', net: 'y', order: 9, bits: 1, label: 'y' },
+            },
+            connectors: [
+                { from: { id: 'a', port: 'out' }, to: { id: 'gate', port: 'in1' } },
+                { from: { id: 'b', port: 'out' }, to: { id: 'gate', port: 'in2' } },
+                { from: { id: 'gate', port: 'out' }, to: { id: 'y', port: 'in' } },
+            ],
+            subcircuits: {},
+        });
+        const previousScope = global.globalScope;
+        const scope = new Scope('SavedAgain');
+        const main = new Scope('UsesSavedAgain');
+        scopeList[scope.id] = scope;
+        scopeList[main.id] = main;
+
+        try {
+            global.globalScope = scope;
+            replaceVerilogCircuit(netlist('And', ['a', 'b']), scope);
+
+            global.globalScope = main;
+            const sub = new SubCircuit(200, 200, main, scope.id);
+            const inputs = sub.inputNodes.map((node) => {
+                const input = new Input(0, 0, main, 'RIGHT', 1);
+                input.output1.connect(node);
+                return input;
+            });
+            const output = new Output(400, 0, main, 'LEFT', 1);
+            sub.outputNodes[0].connect(output.inp1);
+            inputs[0].state = 1;
+            inputs[1].state = 0;
+            play(main, true);
+            expect(output.inp1.value).toBe(0);
+
+            // Change the gate and add a port in front of the others.
+            global.globalScope = scope;
+            replaceVerilogCircuit(netlist('Or', ['extra', 'a', 'b']), scope);
+            const places = scope.Input.map(({ layoutProperties: { x, y } }) => `${x},${y}`);
+            expect(new Set(places).size).toBe(3);
+
+            // Leaving a changed circuit's tab marks it as newer than its subcircuit copies.
+            scope.timeStamp = sub.lastUpdated + 1;
+            global.globalScope = main;
+            sub.reset();
+            play(main, true);
+            expect(sub.inputNodes).toHaveLength(3);
+            expect(output.inp1.value).toBe(1);
+        } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+            delete scopeList[main.id];
         }
     });
 

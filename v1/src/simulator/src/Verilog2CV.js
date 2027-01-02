@@ -298,6 +298,30 @@ function serverSynthesis(verilogCode) {
     })
 }
 
+// Ports that keep their name also keep their id and place, so circuits that use this
+// one as a subcircuit stay connected. New ports go to the next free place.
+function keepPortLayout(scope, previous) {
+    const ports = [...scope.Input, ...scope.Output]
+    const added = ports.filter((port) => {
+        const old = previous[port.objectType].find(({ label }) => label === port.label)
+        if (old) port.layoutProperties = { ...old.layoutProperties }
+        return !old
+    })
+    if (added.length === ports.length) return
+
+    Object.assign(scope.layout, previous.layout)
+    added.forEach((port) => { port.layoutProperties.y = undefined })
+    added.forEach(({ objectType, layoutProperties }) => {
+        const x = objectType === 'Input' ? 0 : scope.layout.width
+        const isTaken = (y) => ports.some(({ layoutProperties: other }) =>
+            other.x === x && Math.abs(other.y - y) < 20)
+        let y = 20
+        while (isTaken(y)) y += 10
+        Object.assign(layoutProperties, { x, y })
+        scope.layout.height = Math.max(scope.layout.height, y + 20)
+    })
+}
+
 // Builds the new circuit in place of the old one, or keeps the old one if that fails.
 export function replaceVerilogCircuit(circuitData, scope) {
     // initialize() assigns new arrays, so a shallow copy still holds the old circuit.
@@ -305,6 +329,7 @@ export function replaceVerilogCircuit(circuitData, scope) {
     scope.initialize()
     try {
         YosysJSON2CV(circuitData, globalScope, 'verilogCircuit', {}, true)
+        keepPortLayout(scope, previous)
     } catch (error) {
         Object.assign(scope, previous)
         throw error
