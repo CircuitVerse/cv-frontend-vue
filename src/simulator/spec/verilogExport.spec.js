@@ -523,7 +523,10 @@ endmodule`;
 
         try {
             generateVerilogCircuit('module broken; endmodule', scope);
-            await vi.waitFor(() => expect(useSynthesisStore().messages.at(-1).type).toBe('error'));
+            await vi.waitFor(() => expect(useSynthesisStore().messages.at(-1)).toMatchObject({
+                type: 'error',
+                text: expect.stringContaining('is not a constructor'),
+            }));
         } finally {
             fetchMock.mockRestore();
             errorDetectedSet(false);
