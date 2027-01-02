@@ -241,6 +241,19 @@ export function YosysJSON2CV(
     }
 }
 
+// Builds the new circuit in place of the old one, or keeps the old one if that fails.
+export function replaceVerilogCircuit(circuitData, scope) {
+    // initialize() assigns new arrays, so a shallow copy still holds the old circuit.
+    const previous = { ...scope, layout: { ...scope.layout } };
+    scope.initialize();
+    try {
+        YosysJSON2CV(circuitData, globalScope, 'verilogCircuit', {}, true);
+    } catch (error) {
+        Object.assign(scope, previous);
+        throw error;
+    }
+}
+
 export default function generateVerilogCircuit(
     verilogCode,
     scope = globalScope
@@ -263,19 +276,11 @@ export default function generateVerilogCircuit(
             return response.json();
         })
         .then((circuitData) => {
-            scope.initialize();
             for (var id in scope.verilogMetadata.subCircuitScopeIds)
                 delete scopeList[id];
             scope.verilogMetadata.subCircuitScopeIds = [];
             scope.verilogMetadata.code = verilogCode;
-            var subCircuitScope = {};
-            YosysJSON2CV(
-                circuitData,
-                globalScope,
-                'verilogCircuit',
-                subCircuitScope,
-                true
-            );
+            replaceVerilogCircuit(circuitData, scope);
             changeCircuitName(circuitData.name);
             showMessage('Verilog Circuit Successfully Created');
             setVerilogOutput('Verilog Circuit Successfully Created', 'success');

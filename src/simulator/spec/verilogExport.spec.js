@@ -14,7 +14,7 @@ import BitSelector from '../src/modules/BitSelector';
 import Scope, { scopeList } from '../src/circuit';
 import { runYosys } from '@yowasp/yosys';
 import { yosys2digitaljs } from 'yosys2digitaljs/core';
-import { YosysJSON2CV } from '../src/Verilog2CV';
+import { YosysJSON2CV, replaceVerilogCircuit } from '../src/Verilog2CV';
 import { errorDetectedGet, errorDetectedSet, play } from '../src/engine';
 import { createPinia, setActivePinia } from 'pinia';
 import { mount } from '@vue/test-utils';
@@ -458,6 +458,50 @@ endmodule`;
             expect(code).not.toMatch(/\ba\[/);
             // The sign of b goes into the top bit of a's operand, and a fills the rest.
             expect(code).toContain(`{b[31],${Array(31).fill('a').join(',')}}`);
+        } finally {
+            global.globalScope = previousScope;
+            delete scopeList[scope.id];
+        }
+    });
+
+    test('keeps the old circuit when a Verilog import cannot be built', () => {
+        const netlist = (outPort) => ({
+            devices: {
+                a: { type: 'Input', net: 'a', order: 0, bits: 1, label: 'a' },
+                not: { type: 'Not', label: 'not', bits: { in: 1, out: 1 } },
+                y: { type: 'Output', net: 'y', order: 1, bits: 1, label: 'y' },
+            },
+            connectors: [
+                { from: { id: 'a', port: 'out' }, to: { id: 'not', port: 'in' } },
+                { from: { id: 'not', port: outPort }, to: { id: 'y', port: 'in' } },
+            ],
+            subcircuits: {},
+        });
+        const previousScope = global.globalScope;
+        const scope = new Scope('FailedImport');
+        scopeList[scope.id] = scope;
+        global.globalScope = scope;
+
+        try {
+            replaceVerilogCircuit(netlist('out'), scope);
+            const [input] = scope.Input;
+            const [output] = scope.Output;
+            const nodes = [...scope.allNodes];
+            scope.layout.height = 30;
+
+            expect(() => replaceVerilogCircuit(netlist('missing'), scope)).toThrow();
+            expect(scope.Input[0]).toBe(input);
+            expect(scope.Output[0]).toBe(output);
+            expect(scope.allNodes).toHaveLength(nodes.length);
+            expect(scope.allNodes.every((node, i) => node === nodes[i])).toBe(true);
+            expect(scope.layout.height).toBe(30);
+            input.state = 0;
+            play(scope, true);
+            expect(output.inp1.value).toBe(1);
+
+            replaceVerilogCircuit(netlist('out'), scope);
+            expect(scope.Input).toHaveLength(1);
+            expect(scope.Input[0]).not.toBe(input);
         } finally {
             global.globalScope = previousScope;
             delete scopeList[scope.id];
