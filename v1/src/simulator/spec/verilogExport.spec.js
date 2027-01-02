@@ -536,7 +536,8 @@ endmodule`;
 
             global.globalScope = main;
             const sub = new SubCircuit(200, 200, main, scope.id);
-            const inputs = sub.inputNodes.map((node) => {
+            const [nodeA, nodeB] = sub.inputNodes;
+            const inputs = [nodeA, nodeB].map((node) => {
                 const input = new Input(0, 0, main, 'RIGHT', 1);
                 input.output1.connect(node);
                 return input;
@@ -560,6 +561,12 @@ endmodule`;
             sub.reset();
             play(main, true);
             expect(sub.inputNodes).toHaveLength(3);
+            const nodeOf = (name) => {
+                const port = scope.Input.find(({ label }) => label === name);
+                return sub.inputNodes.find((node) => node.layout_id === port.layoutProperties.id);
+            };
+            expect(nodeOf('a')).toBe(nodeA);
+            expect(nodeOf('b')).toBe(nodeB);
             expect(output.inp1.value).toBe(1);
         } finally {
             global.globalScope = previousScope;
